@@ -169,3 +169,8 @@ test('mixed passes report the original tuple position for invalid view bounds', 
     /#4 zoom.*help: view/,
   )
 })
+
+test('only wireframe and x-ray accept translucent shading', async () => {
+  for (const mode of ['albedo', 'normal', 'roughness', 'metalness', 'ao', 'uv'])
+    await assert.rejects(planDisplay(views(), [['shade', 'all', mode, 0.3]]), /opacity/)
+})

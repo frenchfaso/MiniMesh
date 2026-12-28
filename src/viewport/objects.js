@@ -371,8 +371,8 @@ export function rebuild(state) {
     else {
       model.mounted = new Map()
       model.mount(world, false, model.mounted)
+      if (model.asset) placements.push(placement(model.asset, model.surfaces, world))
     }
-    if (model.asset) placements.push(placement(model.asset, model.surfaces, world))
     gameAssets.install(placements)
     model.instances = instances
     release?.(model)

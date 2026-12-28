@@ -9,7 +9,7 @@ const easing = {
   out: (t) => t * (2 - t),
   smoother: (t) => t * t * t * (t * (t * 6 - 15) + 10),
 }
-export function curve(rows, mode, duration, valid) {
+function curve(rows, mode, duration, valid) {
   check(Object.hasOwn(easing, mode), 'Expected linear, smooth, smoother, in, out or step')
   check(Array.isArray(rows) && rows.length > 0 && rows.length <= 10000, 'Expected 1–10000 keys')
   let last = -1

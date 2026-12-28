@@ -382,3 +382,32 @@ test('PBR shorthand resets old properties and disk paths compact once per bitmap
   assert.equal(restored.sheets.get('kit').path, path)
   assert.deepEqual(compactRecipe(restored.recipe), recipe)
 })
+
+test('dot follows the last edit across project commands only within its batch and scene', () => {
+  const first = edit([
+    ['mesh', 'a', 'box'],
+    ['mesh', 'b', 'box'],
+    ['move', 'a', [1, 0, 0]],
+    ['asset', { triangles: 24 }],
+    ['sub', '.', 1],
+    ['atlas', 'sheet', './sheet.png'],
+    ['mat', 'red', '#ff0000'],
+    ['paint', '.', 'red'],
+  ])
+  assert.equal(first.items[0].sub, 1)
+  assert.equal(first.items[0].mat, 'red')
+  const next = edit(
+    [
+      ['scale', '.', 2],
+      ['scene', 'A'],
+      ['scene', 'B'],
+      ['mesh', 'x', 'box'],
+      ['scene', 'A'],
+      ['move', '.', [0, 1, 0]],
+    ],
+    first,
+  )
+  assert.deepEqual(next.items[1].s, [2, 2, 2])
+  assert.deepEqual(next.items[1].p, [0, 1, 0])
+  assert.deepEqual(edit(next.recipe).items, next.items)
+})

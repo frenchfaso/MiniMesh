@@ -28,9 +28,10 @@ assert.equal(
 )
 const scripts = readdirSync(new URL('assets/', root)).filter((name) => name.endsWith('.js'))
 assert.ok(
-  scripts.some((name) => name.startsWith('worker-')),
-  'Expected meshoptimizer worker',
+  scripts.filter((name) => name.startsWith('worker-')).length >= 2,
+  'Expected separate geometry and texture workers',
 )
+assert.ok(!scripts.some((name) => name.startsWith('simplify-')), 'Duplicate meshoptimizer bundle')
 assert.ok(
   readdirSync(new URL('assets/', root)).some((name) => /^xatlas-.*\.wasm$/.test(name)),
   'Missing xatlas WASM',

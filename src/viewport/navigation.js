@@ -105,7 +105,7 @@ export function navigation(
   function refresh() {
     const current = visible()
     const { mode } = current[0].style
-    shade.dataset.mode = mode
+    shade.dataset.mode = Object.hasOwn(names, mode) ? mode : 'solid'
     const label = current.every((v) => v.style.mode === mode)
       ? (names[mode] ?? mode)
       : 'Mixed shading'

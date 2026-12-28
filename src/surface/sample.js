@@ -36,7 +36,7 @@ export function relief(img, u, v, amount) {
     dy = 1 / img.height
   return [
     amount * (gray(img, u - dx, v) - gray(img, u + dx, v)),
-    amount * (gray(img, u, v - dy) - gray(img, u, v + dy, v)),
+    amount * (gray(img, u, v - dy) - gray(img, u, v + dy)),
   ]
 }
 const tint = (hex) => [1, 3, 5].map((i) => rgb[parseInt(hex.slice(i, i + 2), 16)])

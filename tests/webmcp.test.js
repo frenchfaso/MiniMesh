@@ -311,6 +311,7 @@ test('a partially registered API rolls back before trying the next registry', as
 test('start keeps empty and very large inventories compact', () => {
   const help = createHelp(guide)
   assert.deepEqual(help.start({ n: 0 }, []), { n: 0, guide: help.read() })
+  assert.match(help.start({ n: 0, nodes: 2, tri: 192 }, []).hint, /tree.*source scene/)
   const items = Array.from({ length: 256 }, (_, i) => ({
     id: 'panel_' + i,
     mode: 'mesh',
@@ -418,4 +419,47 @@ test('large WebMCP recipes stay out of context by default, full replay remains o
   assert.match(result.hint, /mm_export/)
   assert.deepEqual(await q.execute({ op: 'recipe', inline: true }), recipe)
   assert.deepEqual(await tools(() => [['clear']]).mm_query.execute({ op: 'recipe' }), [['clear']])
+})
+
+test('dense cages return counts by default and preserve edit indices in targeted reads', async () => {
+  const { edges } = await import('../src/model/topology.js')
+  const { items } = apply(
+    [],
+    [
+      ['sphere', 's'],
+      ['res', 'main', 0],
+      ['freeze', 'main', 'm'],
+    ],
+  )
+  const { mm_query: q } = tools(([, ...args]) => inspect(items, ...args))
+  for (const kind of ['vertex', 'face', 'edge']) {
+    const request = { op: 'get', id: 'm', kind }
+    const summary = await q.execute(request)
+    assert.ok(summary.rows > 256)
+    assert.match(summary.hint, /ids.*inline/)
+    const all = await q.execute({ ...request, inline: true })
+    assert.equal(all.length, summary.rows)
+    if (kind === 'edge')
+      assert.deepEqual(
+        all,
+        edges(items[0]).map(({ ends }, i) => [i, ...ends]),
+      )
+    const ids = [summary.rows - 1, 0, 3, 3]
+    assert.deepEqual(
+      await q.execute({ ...request, ids }),
+      ids.map((i) => all[i]),
+    )
+    await assert.rejects(q.execute({ ...request, ids: [summary.rows] }), /Invalid .* index/)
+  }
+})
+test('every JSON batch in the guide passes the advertised WebMCP entry point', async () => {
+  const api = tools(() => 'ok')
+  for (const section of guide.split(/^## /m)) {
+    const topic = section.split('\n')[0]
+    for (const [, body] of section.matchAll(/```json\n([\s\S]+?)\n```/g)) {
+      const tool = topic === 'Refs' ? api.mm_view : api.mm_exec
+      await tool.execute(JSON.parse(body))
+    }
+  }
+  assert.throws(() => api.mm_exec.execute({ commands: [['pbr', 'paint']] }), /help: pbr/)
 })

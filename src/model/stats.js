@@ -1,6 +1,6 @@
 import { resolution } from './field.js'
 import { Box3 } from 'three'
-import { edges } from './topology.js'
+import { scanEdges } from './topology.js'
 
 const edgeCounts = new WeakMap()
 
@@ -42,7 +42,7 @@ export function geometryStats(items, cache, id, top, instances = [], rest = fals
         if (selected && o !== selected) continue
         meshes++
         cage.vertices += o.vertices.length
-        if (!edgeCounts.has(o.faces)) edgeCounts.set(o.faces, edges(o).length)
+        if (!edgeCounts.has(o.faces)) edgeCounts.set(o.faces, scanEdges(o))
         cage.edges += edgeCounts.get(o.faces)
         cage.faces += o.faces.length
         count(cache, path, 'm:' + o.id, { id: o.id, sub: o.sub })

@@ -1,5 +1,4 @@
 import { commandError } from '../api/commands.js'
-export { isDisplay } from '../api/commands.js'
 import { Vector3 } from 'three'
 
 // Screen right and screen up as signed world axes. Left looks down +X.
@@ -34,7 +33,11 @@ export async function decode(src) {
   try {
     await img.decode()
   } catch {
-    throw Error('Cannot decode reference image')
+    throw Error(
+      url.protocol === 'data:'
+        ? 'Cannot decode embedded bitmap'
+        : 'Cannot decode bitmap ' + url.pathname.slice(-100),
+    )
   }
   return img
 }
@@ -216,8 +219,8 @@ export async function planDisplay(views, commands, assets = [], load = decode, i
           )
             throw Error('Unknown shading mode. See help view')
           const opacity = b ?? (arg === 'xray' ? 0.32 : 1)
-          if (!alpha(opacity) || (['solid', 'clay'].includes(arg) && opacity !== 1))
-            throw Error('Invalid shading opacity')
+          if (!alpha(opacity) || (!['wireframe', 'xray'].includes(arg) && opacity !== 1))
+            throw Error('Invalid shading opacity. Use 0–1 with wireframe or xray only')
           v.style = { ...v.style, mode: arg, opacity }
         } else if (op === 'overlay') {
           if (typeof arg !== 'boolean') throw Error('Expected overlay true or false')

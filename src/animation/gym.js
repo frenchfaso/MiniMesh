@@ -1,5 +1,4 @@
 import { CharacterMotor, tread } from './motor.js'
-export { top } from './motor.js'
 
 // Geometry, traversal and spawn points use one resting character height as a unit.
 export const stations = {

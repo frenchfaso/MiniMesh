@@ -6,7 +6,14 @@ import { inspectGamepads } from './viewport/gamepads.js'
 import { inspectMotion } from './animation/inspect.js'
 import { exportScene } from './animation/bake.js'
 import { createHistory } from './model/history.js'
-import { checkBatch, createHelp, previewBatch, isPreview, isDisplay } from './api/commands.js'
+import {
+  commandError,
+  checkBatch,
+  createHelp,
+  previewBatch,
+  isPreview,
+  isDisplay,
+} from './api/commands.js'
 import { registerWebMCP } from './api/webmcp.js'
 import guide from '../docs/minimesh.md?raw'
 import {
@@ -188,13 +195,24 @@ function command(msg, assets) {
     }
   })
   const resolve = (path) => assets?.find((a) => a.name === path)?.data ?? imagePath(path)
-  for (const c of display) if (c[0] === 'ref' && typeof c[2] === 'string') c[2] = resolve(c[2])
+  function prepare(tuples, indices, visit) {
+    for (const [i, tuple] of tuples.entries()) {
+      try {
+        visit(tuple)
+      } catch (error) {
+        throw commandError(indices[i], tuple, error.message)
+      }
+    }
+  }
+  prepare(display, displayIndices, (c) => {
+    if (c[0] === 'ref' && typeof c[2] === 'string') c[2] = resolve(c[2])
+  })
   function stage(show) {
-    for (const c of edits) {
+    prepare(edits, editIndices, (c) => {
       if (c[0] === 'project' && Array.isArray(c[2]))
         c[2] = c[2].map((key) => (typeof key === 'string' ? projectionView(key, show?.draft) : key))
       texturePaths(c, (p) => (cellPath(p) ? p : resolve(p)))
-    }
+    })
     const pending = edits.length ? editProject(state, edits, editIndices) : null
     const images = pending && prepareImages(pending, state.images)
     function commit(loaded) {

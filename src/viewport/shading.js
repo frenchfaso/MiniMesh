@@ -34,7 +34,7 @@ function wireGeometry(geometry) {
   return edges
 }
 
-function wire(obj, material) {
+function wire(obj, material, updated) {
   const g = obj.geometry
   let variants = wires.get(obj)
   if (!variants) wires.set(obj, (variants = new WeakMap()))
@@ -73,7 +73,9 @@ function wire(obj, material) {
     lines.matrixAutoUpdate = false
     variants.set(g, lines)
   }
-  if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
+  // All viewports share the current pose. Sheet cells sample distinct times.
+  if ((obj.isSkinnedMesh || obj.morphTargetInfluences) && !updated?.has(lines)) {
+    updated?.add(lines)
     const attr = lines.geometry.attributes.position,
       p = new T.Vector3()
     for (let i = 0; i < attr.count; i++) {
@@ -123,7 +125,7 @@ function offset(material) {
   return biased.get(material)
 }
 
-export function drawView(renderer, scene, world, v) {
+export function drawView(renderer, scene, world, v, updatedWires) {
   const { mode, opacity, overlay } = v.style
   if (!opacity) return
   const onlyLines = mode === 'wireframe'
@@ -163,7 +165,7 @@ export function drawView(renderer, scene, world, v) {
       if (drawEdges) {
         const { r, g, b } = obj.material.color
         const pen = r + g + b < 0.45 ? lightInk : ink
-        const edge = wire(obj, onlyLines ? v.wireframe : pen)
+        const edge = wire(obj, onlyLines ? v.wireframe : pen, updatedWires)
         lines.push(edge)
         scene.add(edge)
         if (!onlyLines) obj.material = offset(obj.material)

@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { assetOptions } from './options.js'
 
 async function reduce(inputs, options) {
-  if (typeof Worker === 'undefined') {
+  if (import.meta.env?.SSR ?? typeof Worker === 'undefined') {
     const { simplify } = await import('./simplify.js')
     return simplify(inputs, options)
   }

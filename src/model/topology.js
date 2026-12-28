@@ -4,7 +4,7 @@ export const rot = (a) => new Euler(...a.map((v) => (v * Math.PI) / 180))
 const avg = (points) =>
   points.reduce((s, p) => s.add(vec(p)), new Vector3()).divideScalar(points.length)
 const mean = (m, ids) => avg(ids.map((i) => m.vertices[i]))
-export const key = (a, b) => (a < b ? a + ':' + b : b + ':' + a)
+const key = (a, b) => (a < b ? a + ':' + b : b + ':' + a)
 const pairs = (f) => f.map((a, i) => [a, f[(i + 1) % f.length]])
 export function edges(m) {
   const map = new Map()
@@ -16,6 +16,23 @@ export function edges(m) {
     }),
   )
   return [...map.values()]
+}
+// Same first-encounter order as edges(), without building face adjacency.
+// A dense frozen field can have nearly a million edges.
+export function scanEdges({ vertices, faces }, visit) {
+  const seen = new Set()
+  const n = vertices.length
+  for (const f of faces) {
+    for (let i = 0; i < f.length; i++) {
+      const a = f[i],
+        b = f[(i + 1) % f.length]
+      const k = a < b ? a * n + b : b * n + a
+      if (seen.has(k)) continue
+      seen.add(k)
+      if (visit?.(seen.size - 1, a, b) === false) return seen.size
+    }
+  }
+  return seen.size
 }
 export function normal(m, f) {
   const n = new Vector3()
@@ -97,22 +114,31 @@ export function primitive(shape) {
   }
   return { vertices, faces }
 }
-export function selection(m, kind, ids) {
-  const list =
-    kind === 'vertex'
-      ? m.vertices.map((_, i) => [i])
-      : kind === 'edge'
-        ? edges(m).map((e) => e.ends)
-        : kind === 'face'
-          ? m.faces
-          : null
-  if (
-    !list ||
-    !Array.isArray(ids) ||
-    !ids.length ||
-    ids.some((i) => !Number.isInteger(i) || !list[i])
-  )
+export function edgeRows(m, ids, limit = Infinity) {
+  const wanted = ids && new Set(ids)
+  const rows = []
+  if (wanted?.size === 0) return { rows, count: 0 }
+  const count = scanEdges(m, (i, a, b) => {
+    if (wanted ? wanted.delete(i) : i < limit) rows[i] = [a, b]
+    return wanted?.size !== 0
+  })
+  return { rows, count }
+}
+
+function selection(m, kind, ids, adjacency) {
+  if (!Array.isArray(ids) || !ids.length || ids.some((i) => !Number.isInteger(i) || i < 0))
     throw Error('Invalid component selection')
+  if (kind === 'vertex') {
+    if (ids.some((i) => i >= m.vertices.length)) throw Error('Invalid component selection')
+    return [...new Set(ids)]
+  }
+  const list =
+    kind === 'face'
+      ? m.faces
+      : kind === 'edge'
+        ? (adjacency?.map((e) => e.ends) ?? edgeRows(m, ids).rows)
+        : null
+  if (!list || ids.some((i) => !list[i])) throw Error('Invalid component selection')
   return [...new Set(ids.flatMap((i) => list[i]))]
 }
 export function edit(m, { kind, ids, move = [0, 0, 0], rotate = [0, 0, 0], scale = [1, 1, 1] }) {
@@ -164,7 +190,7 @@ export function bevel(m, kind, ids, width) {
     kind = 'edge'
     ids = all.map((_, i) => i)
   }
-  const affected = new Set(selection(m, kind, ids))
+  const affected = new Set(selection(m, kind, ids, all))
   const cut = new Set(
     kind === 'edge'
       ? ids.map((i) => key(...all[i].ends))

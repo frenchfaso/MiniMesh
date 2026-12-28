@@ -16,7 +16,16 @@ const files = {
 export default defineConfig({
   root: 'src',
   base: './',
-  build: { outDir: '../dist', emptyOutDir: true },
+  build: {
+    outDir: '../dist',
+    emptyOutDir: true,
+    // Keep the renderer cacheable across releases of the editor.
+    rolldownOptions: {
+      output: {
+        codeSplitting: { groups: [{ name: 'three', test: /node_modules\/three\/build\// }] },
+      },
+    },
+  },
   optimizeDeps: { exclude: ['xatlas-wasm'] },
   server: { strictPort: true },
   resolve: { alias: [{ find: /^three$/, replacement: 'three/webgpu' }] },

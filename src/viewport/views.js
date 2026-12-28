@@ -11,14 +11,12 @@ import { vec } from '../model/topology.js'
 const stage = document.querySelector('main'),
   views = [],
   colors = ['#fa7684', '#68d7aa', '#749fff']
-export const scene = new T.Scene(),
-  world = new T.Group()
+const scene = new T.Scene()
+export const world = new T.Group()
 export const gameAssets = createAssets()
 export const playback = createPlayback(stage, views, invalidate)
 const sun = new T.DirectionalLight(0xfffaff, 2.1),
   rim = new T.DirectionalLight(0xb1aaff, 2.5)
-sun.position.set(4, 8, 6)
-rim.position.set(-6, 3, -4)
 const sky = new T.HemisphereLight(0xfafaff, 0x9996c7, 1.55)
 scene.add(world, sun, rim, sky)
 let lightName = 'studio',
@@ -80,6 +78,27 @@ let refreshControls,
 const vp = new T.Vector3()
 function guide(v) {
   const { ctx, w, h, camera, target } = v
+  // Animation changes the model every frame, but often leaves the guides untouched.
+  const prev = (v.guide ??= {
+    view: new T.Matrix4(),
+    projection: new T.Matrix4(),
+    target: new T.Vector3(),
+  })
+  if (
+    prev.grid === grid &&
+    prev.axes === axes &&
+    prev.ref === v.ref &&
+    prev.target.equals(target) &&
+    prev.view.equals(camera.matrixWorldInverse) &&
+    prev.projection.equals(camera.projectionMatrix)
+  )
+    return
+  prev.grid = grid
+  prev.axes = axes
+  prev.ref = v.ref
+  prev.view.copy(camera.matrixWorldInverse)
+  prev.projection.copy(camera.projectionMatrix)
+  prev.target.copy(target)
   ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
   if (v.ref?.options.layer === 'front') {
@@ -298,6 +317,7 @@ function renderViews() {
   renderer.clear()
   renderer.setScissorTest(true)
   if (playback.drawSheet(renderer, scene, world)) return
+  const updatedWires = new Set()
   for (const v of views) {
     const { el, camera, w, h } = v
     if (el.hidden || w <= 0 || h <= 0) continue
@@ -307,7 +327,7 @@ function renderViews() {
     renderer.setViewport(el.offsetLeft, el.offsetTop, w, h)
     renderer.setScissor(el.offsetLeft, el.offsetTop, w, h)
     playback.onion(renderer, scene, camera)
-    drawView(renderer, scene, world, v)
+    drawView(renderer, scene, world, v, updatedWires)
     playback.drawDebug(camera, el.offsetLeft, el.offsetTop, w, h)
   }
 }
@@ -327,6 +347,8 @@ function resize() {
     if (el.hidden) continue
     const w = (v.w = Math.min(el.clientWidth, stageWidth - el.offsetLeft)),
       h = (v.h = Math.min(el.clientHeight, stageHeight - el.offsetTop))
+    if (w <= 0 || h <= 0) continue
+    v.guide = null
     const ratio = renderer.getPixelRatio()
     ctx.canvas.width = w * ratio
     ctx.canvas.height = h * ratio
@@ -387,7 +409,10 @@ export function frame(margin = 1.28) {
     0.001,
     ...visibleOrthos.map((v) => {
       const width = v.key === 'left' ? size.z : size.x
-      return Math.max((width * v.h) / v.w, v.key === 'top' ? size.z : size.y)
+      return Math.max(
+        (width * Math.max(1, v.h)) / Math.max(1, v.w),
+        v.key === 'top' ? size.z : size.y,
+      )
     }),
   )
   for (const v of views) {
@@ -397,7 +422,9 @@ export function frame(margin = 1.28) {
     target.copy(center)
     let distance = Math.max(100, size.length() * 2)
     if (c.isPerspectiveCamera) {
-      const half = Math.atan(Math.tan((c.fov * Math.PI) / 360) * Math.min(1, w / h))
+      const half = Math.atan(
+        Math.tan((c.fov * Math.PI) / 360) * Math.min(1, Math.max(1, w) / Math.max(1, h)),
+      )
       distance = (margin * size.length() * 0.5) / Math.sin(half)
     } else {
       c.zoom = v.span / (margin * sharedHeight)
@@ -428,7 +455,7 @@ export function cameraPose(position, target = [0, 0, 0], fov = 42) {
   invalidate()
 }
 let lighting
-export function studioMap() {
+function studioMap() {
   if (!lighting) {
     const room = new RoomEnvironment()
     const pmrem = new T.PMREMGenerator(renderer)

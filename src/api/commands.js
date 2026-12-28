@@ -65,7 +65,7 @@ const groups = {
   recovery: ['undo steps?', 'redo steps?'],
   view: [
     'ortho center height',
-    'pan view delta',
+    'pan view XYZorLocalUV',
     'zoom view factor',
     'shade view mode opacity?',
     'overlay view boolean',
@@ -104,7 +104,7 @@ const commandHelp = [
 export function commandError(index, tuple, reason) {
   const op = tuple[0]
   const spec = specs.get(op)
-  const topic = op === 'controller' ? op : spec?.topic
+  const topic = ['controller', 'pbr'].includes(op) ? op : op === 'image' ? 'textures' : spec?.topic
   const hint = spec ? spec.signature + ' (help: ' + topic + ')' : 'help: commands'
   return Error('#' + (index + 1) + ' ' + op + ' — ' + reason + '. ' + hint)
 }
@@ -181,6 +181,9 @@ export function createHelp(guide) {
   }
   function start(status, items, clips) {
     const result = { ...status, guide: read() }
+    if (status.nodes)
+      result.hint =
+        'n counts local parts. Query tree for instances. Open the source scene to edit parts or export glTF.'
     // Keep discovery bounded even for scenes with long part or clip names.
     if (items.length) {
       const parts = {}
@@ -201,10 +204,10 @@ export function createHelp(guide) {
 
 // Resolve a leading shorthand before flattening successive passes into a recipe.
 // Otherwise a previous pass that ended by editing a different ID changes replay.
-export function appendRecipe(state, edits) {
+export function appendRecipe(state, edits, last = state.items.at(-1)?.id) {
   const cut = edits.findLastIndex((c) => c[0] === 'clear')
   if (cut >= 0) return edits.slice(cut + 1)
   const first = edits.find((c) => !['mat', 'pbr', 'res'].includes(c[0]) && !isMotion(c[0]))
-  if (first?.[1] === '.' && state.items.length) first[1] = state.items.at(-1).id
+  if (first?.[1] === '.' && last) first[1] = last
   return state.recipe.concat(edits)
 }

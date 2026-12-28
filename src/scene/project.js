@@ -79,7 +79,8 @@ export function editProject(state, edits, indices) {
       asset: state.asset,
       nodes: new Map(),
     }
-  let recipe = state.recipe.slice()
+  let recipe = state.recipe.slice(),
+    last
   function save(next) {
     model = next
     if (active) {
@@ -93,6 +94,8 @@ export function editProject(state, edits, indices) {
       let j = i + 1
       while (j < edits.length && !ops.has(edits[j][0])) j++
       const commands = edits.slice(i, j)
+      // Preserve "." across asset, atlas and node commands in this batch.
+      recipe = appendRecipe({ items: model.items, recipe }, commands, last)
       const result = apply(
         model.items,
         commands,
@@ -107,7 +110,7 @@ export function editProject(state, edits, indices) {
         sheets.clear()
         model = empty()
       }
-      recipe = appendRecipe({ items: model.items, recipe }, commands)
+      last = result.last
       save({ ...result, nodes: model.nodes, asset: model.asset })
       i = j
       continue
@@ -120,7 +123,10 @@ export function editProject(state, edits, indices) {
         save({ ...model, asset: id === null ? undefined : assetOptions(id) })
       } else if (op === 'scene') {
         check(identifier(id), 'Invalid scene name')
-        if (active) model = scenes.get(id) ?? empty()
+        if (active && active !== id) {
+          model = scenes.get(id) ?? empty()
+          last = undefined
+        }
         active = id
         save(model)
       } else if (op === 'unload') {

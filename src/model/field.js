@@ -3,9 +3,9 @@ import { Box3, Matrix4, BufferGeometry, BufferAttribute } from 'three'
 import { vec, rot } from './topology.js'
 const length = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z)
 function sdf(type, x, y, z) {
-  const r = length(x, z),
-    h = Math.abs(y)
   if (type === 'sphere') return length(x, y, z) - 1
+  const r = type === 'box' ? 0 : length(x, z),
+    h = Math.abs(y)
   if (type === 'capsule') return length(r, Math.max(h - 0.77, 0)) - 0.58
   if (type === 'torus') return length(r - 0.72, y) - 0.28
   if (type === 'cone') return Math.max((r + 0.5 * y - 0.5) / 1.118034, -y - 1)
@@ -14,7 +14,7 @@ function sdf(type, x, y, z) {
     c = type === 'box' ? Math.abs(z) - 1 : -1
   return length(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) + Math.min(Math.max(a, b, c), 0)
 }
-export function distance(o) {
+function distance(o) {
   const m = new Matrix4()
     .makeRotationFromEuler(rot(o.r))
     .scale(vec(o.s))
@@ -65,20 +65,24 @@ export function surface(objects, res = resolution(objects[0])) {
   if (mc.resolution !== res) mc.init(res)
   const step = (2 * radius) / res,
     origin = center.clone().addScalar(-radius)
-  mc.field.fill(-1e10)
   mc.isolation = 0
-  for (const o of nodes) {
-    const dist = distance(o),
+  for (const [index, o] of nodes.entries()) {
+    const seed = index === 0,
+      dist = distance(o),
       k = o.blend,
       sign = o.subtract ? -1 : 1
     let i = 0
     for (let z = 0; z < res; z++)
       for (let y = 0; y < res; y++)
         for (let x = 0; x < res; x++, i++) {
-          const a = sign * mc.field[i],
-            b = -dist(origin.x + x * step, origin.y + y * step, origin.z + z * step)
-          const h = Math.max(k - Math.abs(a - b), 0)
-          mc.field[i] = sign * (Math.max(a, b) + (k ? (h * h) / (4 * k) : 0))
+          const b = -dist(origin.x + x * step, origin.y + y * step, origin.z + z * step)
+          if (seed) {
+            mc.field[i] = b
+            continue
+          }
+          const a = sign * mc.field[i]
+          const h = k - Math.abs(a - b)
+          mc.field[i] = sign * (Math.max(a, b) + (h > 0 ? (h * h) / (4 * k) : 0))
         }
   }
   mc.update()

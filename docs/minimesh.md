@@ -2,7 +2,7 @@
 
 ## Start
 
-`mm_query` → `{"op":"start"}` once. For one topic use `{"op":"help","topic":"mesh"}`. See `techniques` for recipes, `commands` for signatures.
+`mm_query` → `{"op":"start"}` once. For scene + focused help add `"topic":"mesh"`. For help alone use `{"op":"help","topic":"mesh"}`. See `techniques` for recipes, `commands` for signatures.
 
 ```text
 basics        status list get help start batch
@@ -38,11 +38,11 @@ recovery      undo redo
 {"commands":[["mesh","shell","box",null,[1,0.65,0.5]],["bev",".",0.2],["sub",".",2],["frame"]]}
 ```
 
-Batch one visual pass. Screenshot this tab, refine by ID. Save recipe before reload.
+Batch one visual pass with `mm_exec`. Adjust cameras or playback with `mm_view`. Screenshot this tab, refine by ID. Before reload use `mm_export` with `{"format":"recipe"}`.
 
 ## Recovery
 
-- Rejected batch → `#3` identifies tuple three. Fix and resend the whole batch. Undo would revert a previous success.
+- `#3` identifies tuple three. Rejected `mm_exec` → fix and resend the whole batch. Undo would revert a previous success. Failed `mm_view` → check refs or playback first. Earlier preview steps may have run.
 - Timeout → check status, list or get before retrying relative edits.
 - Bad result → `mm_exec({"commands":[["undo"]]})` alone. Use redo to restore. Optional count, e.g. `["undo",3]`. Check undo/redo counts in status first. Oversized jumps fail intact. A single step at the limit returns applied 0.
 - Each tab keeps 48 model passes including materials and motion. New edits discard redo. Preview and failures preserve history. Reload clears it.
@@ -134,11 +134,11 @@ Compare the same beveled cage at levels 0, 1 and 2 from left to right in front v
 
 ## Basics
 
-`mm_query` reads this tab. Start includes status and a map. Add topic to replace the map. Parts group IDs by mode.shape. For long inventories use list or animation. Status gives n local items, tri triangles including instances, history counts, layout, renderer and playback.
+`mm_query` reads this tab. Start includes status and a map. Add topic to replace the map. Parts group IDs by mode.shape. For long inventories use list or animation. When nodes are present, query tree for instances even if n is zero. Status gives n local items, tri triangles including instances, history counts, layout, renderer and playback.
 
 - `{"op":"batch","queries":[{"op":"stats","top":3},{"op":"get","id":"shell"}]}` returns 1–8 reads in order. No nesting.
-- `{"op":"get","id":"shell","kind":"face","ids":[0,4]}` returns rows starting with row ID, then vertex indices (vertex rows give XYZ). Kinds vertex, edge, face. Omit ids for all rows, omit kind and ids for a summary.
-- `mm_exec` accepts up to 256 scene items. IDs match `[A-Za-z0-9_.-]{1,60}`, case sensitive, unique. "." means last touched part in this batch. Omit trailing defaults, skip slots with null.
+- `{"op":"get","id":"shell","kind":"face","ids":[0,4]}` returns rows starting with row ID, then vertex indices (vertex rows give XYZ). Kinds vertex, edge, face. Omit kind and ids for a summary. Omit ids for all rows up to 256. Larger results give a count unless you set `"inline":true`.
+- `mm_exec` accepts up to 256 scene items. IDs match `[A-Za-z0-9_.-]{1,60}`, case sensitive, unique. "." targets the last touched part in this batch. After a scene switch or at batch start it defaults to the last part in that scene. Prefer IDs across passes. Omit trailing defaults, skip slots with null.
 - P position XYZ, S scalar or XYZ scale, R XYZ degrees. Defaults zero except scale 1. +X right, +Y up, +Z front. Box ±1. Cylinder/cone along Y, height 2, radius 1. Capsule radius .58, height 2.7. Torus around Y, radii .72/.28.
 
 ## Stats
@@ -175,8 +175,6 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 
 ## Materials
 
-- Layer UVs default to the base. Override with `["layer","shell","grime",{"uv":["triplanar",3],"cavity":0.7}]` for a named grime material. Use [projection,repeat?,offset?,degrees?] as in textures.
-
 See `pbr` for textured finishes. Use `mm_exec` to define or patch a shared MeshStandardMaterial with `["mat",name,"#rrggbb",roughness,metalness]` or `["mat",name,{...}]`. Names are separate from object IDs. A definition leaves the current object "." unchanged.
 
 ```json
@@ -190,6 +188,7 @@ See `pbr` for textured finishes. Use `mm_exec` to define or patch a shared MeshS
 
 - Set `type` for starting color, roughness and metalness. Choose paint, plastic, rubber, steel, aluminum, chrome, copper, gold, wood, concrete, fabric, leather, rust, dirt or dust. These are physical defaults, not bitmap libraries. Explicit values win. A color image replaces the default tint.
 - `["layer","shell","steel",{"edge":0.45}]` exposes the metal. Add `["layer","shell","dirt",{"cavity":0.6}]` for recesses. Use a preset or named material. Effects apply in order to the whole selected surface. Later layers mix all PBR channels. `["layer","shell",null]` clears layers.
+- Layer UVs default to the base. Override with `["layer","shell","grime",{"uv":["triplanar",3],"cavity":0.7}]` for a named grime material. Use [projection,repeat?,offset?,degrees?] as in textures.
 - Combine masks by multiplication. Strength 0–1 for edge, cavity, up, noise, opacity. Use height [minY,maxY], box [minXYZ,maxXYZ] in model rest space or mask (grayscale bitmap, white reveals). Omit masks with {} for full coverage. Inspect via `mm_query` materials + id.
 
 ## PBR
@@ -258,7 +257,7 @@ For a quick color image use `mm_exec({"commands":[["map","panel","./art.png","xy
 
 Send tuples as `mm_view({"commands":[...]})`. Batch in order, e.g. `{"commands":[["view","perspective"],["camera",[3,4,12],[0,3,0],34],["seek","Wave",0.79]]}`. Signatures are checked first. If a runtime step fails, earlier preview changes may remain. Resume at the failing tuple. In mm_exec put frame last. `["view","wide",true]` sets layout and optionally frames (quad, wide, perspective, front, top, left). `["camera",[5,3,7],[0,0,0],42]` sets eye, target and vertical FOV. `["guides",false]` hides grid and axis gizmos. Pass both flags to control them independently, e.g. `["guides",true,false]`. `["reset"]` resets cameras. `["frame",1.28]` fits geometry (margin 1–100).
 
-Batch the following with each other or reference settings:
+Batch these with reference settings. Only wireframe and xray accept custom shading opacity.
 
 - `["fitrefs",1.1]` frames references even without geometry. `["ortho",[0,1,0],7]` sets shared world target and visible height. `["zoom","ortho",2]` doubles magnification. `["pan","ortho",[0,0.4,0]]` moves the target up in world space. Individual views also accept local deltas e.g. `["pan","top",[0.1,0.2]]`. Geometry and reference always move together. Avoid a trailing frame while matching a sheet, as it reframes the model.
 - `["shade","front","wireframe",0.45]` shows polygon edges after subdivision, or triangle edges on fields. Prefer `["shade","ortho","xray",0.2]` on dense fields (opacity per surface). `["shade","all","clay"]` uses neutral diffuse shading. `["shade","all","solid"]` restores lit materials. `["overlay","all",true]` adds visible edges to both solid and clay. Use false to remove. The flag persists through wireframe and xray. Targets front, top, left, perspective, ortho or all.
@@ -430,6 +429,7 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 
 ## Export
 
+- For scenes with nodes, save the whole project as a recipe. For GLB/glTF query `tree`, then open the source model with `["scene","Hero"]` using its actual name.
 - Edit one finish at a time after the first bake. MiniMesh reuses the most recent atlas for up to two idle minutes. `assets[].baked` counts surfaces shaded in that build. Geometry, rest transforms, resolution or layout changes can require a full bake.
 - Download textured recipes via `mm_export` with `{"format":"recipe"}`. Each embedded image is stored once and reused by name. Replay the entire batch including atlas declarations. Avoid returning base64 to the agent.
 

@@ -2,7 +2,7 @@ import { shortEffects } from '../surface/recipe.js'
 import { cellMaterial } from '../surface/sheets.js'
 import { freezeGroup, levels, resolution } from './field.js'
 import { isMotion } from '../animation/schema.js'
-import { primitive, edit, extrude, bevel, edges } from './topology.js'
+import { primitive, edit, extrude, bevel, edgeRows } from './topology.js'
 import { assignSurface, inheritSurface, materialCommand } from './materials.js'
 import { commandError, shapes } from '../api/commands.js'
 export { shapes }
@@ -32,12 +32,18 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
     check(obj, 'Unknown id ' + id)
     return obj
   }
+  function validate(o) {
+    check(triple(o.p) && triple(o.r) && triple(o.s) && o.s.every((n) => n > 0), 'Invalid transform')
+    if (o.mode === 'meta')
+      check(finite(o.blend) && o.blend >= 0 && typeof o.group === 'string', 'Invalid blend/group')
+  }
   const insert = (o) => {
     check(
       o.id !== '.' && typeof o.id === 'string' && /^[\w.-]{1,60}$/.test(o.id) && !byId.has(o.id),
       'Invalid or duplicate id ' + o.id,
     )
     check(items.length < 256, 'Scene limit: 256 objects')
+    validate(o)
     inheritSurface(o, items)
     byId.set(o.id, o)
     items.push(o)
@@ -213,17 +219,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
             'Too many faces. Lower the resolution before freezing or reduce subdivision',
           )
         }
-      }
-      for (const o of items) {
-        check(
-          triple(o.p) && triple(o.r) && triple(o.s) && o.s.every((n) => n > 0),
-          'Invalid transform',
-        )
-        if (o.mode === 'meta')
-          check(
-            finite(o.blend) && o.blend >= 0 && typeof o.group === 'string',
-            'Invalid blend/group',
-          )
+        validate(o)
       }
     } catch (err) {
       throw commandError(indices?.[index] ?? index, c ?? [], err.message)
@@ -231,7 +227,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
   }
   return { items, last, palette, motion }
 }
-export function inspect(items, id, kind, ids) {
+export function inspect(items, id, kind, ids, limit = Infinity) {
   if (!id) return items.map((o) => [o.id, o.mode, o.shape])
   const o = items.find((o) => o.id === id)
   if (!o) throw Error('Unknown id ' + id)
@@ -241,14 +237,20 @@ export function inspect(items, id, kind, ids) {
   if (info.map?.startsWith('data:')) info.map = 'embedded'
   if (!kind) return faces ? { ...info, v: vertices.length, f: faces.length } : info
   if (!faces) throw Error('Mesh required')
-  const data =
-    kind === 'edge' ? edges(o).map((e) => e.ends) : { face: faces, vertex: vertices }[kind]
-  if (!Array.isArray(data)) throw Error('Invalid kind')
-  return (ids ?? data.map((_, i) => i)).map((i) => {
-    check(
-      Number.isInteger(i) && i >= 0 && i < data.length,
-      `Invalid ${kind} index ${i} (0–${data.length - 1})`,
-    )
-    return [i, ...data[i].map((n) => +n.toFixed(5))]
-  })
+  const data = { face: faces, vertex: vertices }[kind]
+  if (kind !== 'edge' && !Array.isArray(data)) throw Error('Invalid kind')
+  const { rows, count } =
+    kind === 'edge' ? edgeRows(o, ids, limit) : { rows: data, count: data.length }
+  if (!ids && count > limit)
+    return {
+      id,
+      kind,
+      rows: count,
+      hint: 'Pass ids:[0,1] for selected rows or inline:true for all.',
+    }
+  const row = (i) => {
+    check(Number.isInteger(i) && i >= 0 && i < count, `Invalid ${kind} index ${i} (0–${count - 1})`)
+    return [i, ...rows[i].map((n) => +n.toFixed(5))]
+  }
+  return ids ? ids.map(row) : rows.map((_, i) => row(i))
 }

@@ -12,7 +12,8 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three'
-import { blocks, limits, top } from '../animation/gym.js'
+import { blocks, limits } from '../animation/gym.js'
+import { top } from '../animation/motor.js'
 
 // Course coordinates are measured in character heights.
 function texture(w, h, paint) {

@@ -53,6 +53,24 @@ async function exportFile(run, save, { format, name = 'MiniMesh', triangles, lod
   }
 }
 
+// Reject large embedded images before allocating a second copy as JSON.
+function smallRecipe(recipe) {
+  let remaining = 16384 - 1
+  function bounded(_key, value) {
+    if (typeof value === 'string' && value.length > remaining) {
+      remaining = 0
+      return null
+    }
+    return value
+  }
+  for (const tuple of recipe) {
+    const size = JSON.stringify(tuple, bounded).length
+    remaining -= size + 1
+    if (remaining < 0) return false
+  }
+  return true
+}
+
 export function toolsFor(run, guide, save = download) {
   const help = createHelp(guide)
   async function query({
@@ -97,17 +115,20 @@ export function toolsFor(run, guide, save = download) {
         (!kind || !Array.isArray(ids) || !ids.every((i) => Number.isInteger(i) && i >= 0))
       )
         throw Error('Expected kind and row indices')
-      return run(['get', id, kind, ids])
+      const request = ['get', id, kind, ids]
+      if (kind && !ids && inline !== true) request.push(256)
+      return run(request)
     }
     if (op === 'recipe') {
       const recipe = await run(op)
-      if (inline === true || JSON.stringify(recipe).length <= 16384) return recipe
+      if (inline === true || smallRecipe(recipe)) return recipe
       return {
         tuples: recipe.length,
         hint: 'Use mm_export with format recipe. For the full batch set inline:true (may include base64).',
       }
     }
-    if (!['status', 'list', 'refs'].includes(op)) throw Error('Unknown query')
+    if (!['status', 'list', 'refs'].includes(op))
+      throw Error('Unknown query. Use op start for the command map')
     return run(op)
   }
   return [
@@ -172,7 +193,7 @@ export function toolsFor(run, guide, save = download) {
           description:
             'Required for get, weights and components. Optional node type for nodes or path for tree.',
         },
-        inline: { type: 'boolean', description: 'Allow large recipe replies.' },
+        inline: { type: 'boolean', description: 'Allow large get or recipe replies.' },
         rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
         top: { type: 'integer', minimum: 1, maximum: 256, description: 'Stats by triangles.' },
         kind: choices('vertex', 'edge', 'face'),

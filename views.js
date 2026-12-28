@@ -1,0 +1,397 @@
+import * as T from 'three/webgpu'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { drawView } from './shading.js'
+import { navigation } from './navigation.js'
+import { defaultStyle, paintBitmap, planDisplay } from './references.js'
+import { vec } from './topology.js'
+const stage = document.querySelector('main'),
+  views = [],
+  colors = ['#fa7684', '#68d7aa', '#749fff']
+export const scene = new T.Scene(),
+  world = new T.Group()
+const sun = new T.DirectionalLight(0xfffaff, 2.1),
+  rim = new T.DirectionalLight(0xb1aaff, 2.5)
+sun.position.set(4, 8, 6)
+rim.position.set(-6, 3, -4)
+scene.add(world, sun, rim, new T.HemisphereLight(0xfafaff, 0x9996c7, 1.55))
+let refreshControls,
+  renderer,
+  scheduled = false,
+  grid = true,
+  axes = true,
+  current = 'quad'
+const vp = new T.Vector3()
+function guide(v) {
+  const { ctx, w, h, camera, target } = v
+  ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  if (v.ref?.options.layer === 'front') {
+    if (!v.overlay) {
+      const canvas = document.createElement('canvas')
+      canvas.style.zIndex = 1
+      v.el.append(canvas)
+      v.overlay = canvas.getContext('2d')
+    }
+    const overlay = v.overlay
+    if (overlay.canvas.width !== ctx.canvas.width || overlay.canvas.height !== ctx.canvas.height) {
+      overlay.canvas.width = ctx.canvas.width
+      overlay.canvas.height = ctx.canvas.height
+    }
+    overlay.setTransform(ctx.getTransform())
+    overlay.clearRect(0, 0, w, h)
+    paintBitmap(v, overlay)
+  } else {
+    if (v.overlay) {
+      v.overlay.canvas.remove()
+      v.overlay = null
+    }
+    paintBitmap(v, ctx)
+  }
+  function project(p) {
+    vp.copy(p).project(camera)
+    return [(0.5 + vp.x * 0.5) * w, (0.5 - vp.y * 0.5) * h, vp.z]
+  }
+  const isP = camera.isPerspectiveCamera
+  const span = isP
+    ? camera.position.distanceTo(target) * 2 * Math.tan((camera.fov * Math.PI) / 360)
+    : v.span / camera.zoom
+  const step = Math.pow(2, Math.round(Math.log2((span * 32) / h)))
+  const flat = v.name === 'Front' ? [0, 1] : v.name === 'Left' ? [2, 1] : [0, 2]
+  const center = target.toArray()
+  function line(a, b, color, width = 1) {
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+    ctx.beginPath()
+    ctx.moveTo(a[0], a[1])
+    ctx.lineTo(b[0], b[1])
+    ctx.stroke()
+  }
+  if (grid) {
+    const n = Math.ceil(Math.max(w, h) / 24) * 2
+    for (const axis of flat) {
+      const other = flat.find((i) => i !== axis)
+      for (let j = -n; j <= n; j++) {
+        const t = Math.round(center[other] / step) + j
+        const a = vec([0, 0, 0]).setComponent(other, t * step),
+          b = a.clone()
+        a.setComponent(axis, center[axis] - n * step)
+        b.setComponent(axis, center[axis] + n * step)
+        if (isP) {
+          const dir = camera.getWorldDirection(new T.Vector3()),
+            limit = camera.position.dot(dir) + 0.05
+          const da = a.dot(dir),
+            db = b.dot(dir)
+          if (Math.max(da, db) <= limit) continue
+          if (da <= limit) a.lerp(b, (limit - da) / (db - da))
+          else if (db <= limit) b.lerp(a, (limit - db) / (da - db))
+        }
+        const p = project(a),
+          q = project(b)
+        if (t) line(p, q, t % 5 ? '#858ba129' : '#969bb644', 0.9)
+        else line(p, q, colors[axis] + 'a8', 1.25)
+      }
+    }
+    if (isP) {
+      const fade = ctx.createLinearGradient(0, 0, 0, h)
+      fade.addColorStop(0, '#0000')
+      fade.addColorStop(0.33, '#000d')
+      fade.addColorStop(0.62, '#000')
+      fade.addColorStop(1, '#0009')
+      ctx.globalCompositeOperation = 'destination-in'
+      ctx.fillStyle = fade
+      ctx.fillRect(0, 0, w, h)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    const p = project(new T.Vector3())
+    if (p[2] < 1) {
+      ctx.beginPath()
+      ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI)
+      ctx.fillStyle = '#24252f'
+      ctx.fill()
+      ctx.strokeStyle = '#e3e3ed'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+    }
+  }
+  if (!axes || h < 140 || w < 185) return
+  const len = isP ? 29 : 22,
+    origin = [w - len - 24, len + 22]
+  const dirs = [0, 1, 2]
+    .map((i) => ({
+      i,
+      d: new T.Vector3().setComponent(i, 1).applyQuaternion(camera.quaternion.clone().invert()),
+    }))
+    .sort((a, b) => a.d.z - b.d.z)
+  function dot(p, r, color) {
+    ctx.beginPath()
+    ctx.arc(...p, r, 0, 2 * Math.PI)
+    ctx.fillStyle = color
+    ctx.fill()
+  }
+  for (const { i, d } of dirs) {
+    if (Math.abs(d.z) > 0.999) continue
+    const p = [origin[0] - d.x * len * 0.8, origin[1] + d.y * len * 0.8]
+    line(origin, p, colors[i] + '77', 1.6)
+    dot(p, 3, colors[i] + '99')
+  }
+  for (const { i, d } of dirs) {
+    if (Math.abs(d.z) > 0.999) continue
+    const p = [origin[0] + d.x * len, origin[1] - d.y * len]
+    line(origin, p, colors[i], 1.7)
+    dot(p, isP ? 9 : 7.5, colors[i])
+    ctx.font = 'bold 10px sans-serif'
+    ctx.fillStyle = '#16171d'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('XYZ'[i], p[0], p[1] + 0.5)
+  }
+  dot(origin, 3, '#cccddd')
+}
+const specs = [
+  ['perspective', [7, 5.5, 9]],
+  ['front', [0, 0, 100]],
+  ['top', [0, 100, 0]],
+  ['left', [-100, 0, 0]],
+]
+export function status() {
+  return {
+    backend: renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2',
+    view: current,
+    grid,
+    axes,
+  }
+}
+export function refState() {
+  return Object.fromEntries(
+    views.map((v) => [
+      v.key,
+      {
+        ...v.style,
+        ...(v.key === 'perspective'
+          ? {}
+          : {
+              center: v.target.toArray(),
+              span: v.span / v.camera.zoom,
+              ref: v.ref ? { source: v.ref.source, ...v.ref.options } : null,
+            }),
+      },
+    ]),
+  )
+}
+
+export async function prepareDisplay(commands, assets) {
+  const next = await planDisplay(views, commands, assets)
+  return () => {
+    views.forEach((v, i) => {
+      const { ref, style, center, height } = next[i]
+      v.ref = ref
+      v.style = style
+      if (!v.camera.isOrthographicCamera) return
+      const c = v.camera
+      c.position.sub(v.target).add(center)
+      v.target.copy(center)
+      c.zoom = v.span / height
+      c.updateProjectionMatrix()
+    })
+    refreshControls()
+    invalidate()
+  }
+}
+
+function render() {
+  scheduled = false
+  if (!renderer) return
+  renderer.setScissorTest(false)
+  renderer.clear()
+  renderer.setScissorTest(true)
+  for (const v of views) {
+    const { el, camera, w, h } = v
+    if (el.hidden) continue
+    camera.updateMatrixWorld()
+    guide(v)
+    // Three r188 uses the upper left on both WebGPU and WebGL2.
+    renderer.setViewport(el.offsetLeft, el.offsetTop, w, h)
+    renderer.setScissor(el.offsetLeft, el.offsetTop, w, h)
+    drawView(renderer, scene, world, v)
+  }
+}
+export function invalidate() {
+  if (!scheduled) {
+    scheduled = true
+    requestAnimationFrame(render)
+  }
+}
+function resize() {
+  renderer.setSize(stage.clientWidth, stage.clientHeight, false)
+  for (const v of views) {
+    const { el, ctx, camera, span } = v
+    if (el.hidden) continue
+    const w = (v.w = Math.min(el.clientWidth, stage.clientWidth - el.offsetLeft)),
+      h = (v.h = Math.min(el.clientHeight, stage.clientHeight - el.offsetTop))
+    const ratio = renderer.getPixelRatio()
+    ctx.canvas.width = w * ratio
+    ctx.canvas.height = h * ratio
+    if (camera.isPerspectiveCamera) camera.aspect = w / h
+    else {
+      camera.left = (-span * w) / h / 2
+      camera.right = -camera.left
+      camera.top = span / 2
+      camera.bottom = -span / 2
+    }
+    camera.updateProjectionMatrix()
+  }
+  invalidate()
+}
+export function layout(kind, fit = false) {
+  if (!['quad', 'wide', ...specs.map((s) => s[0])].includes(kind)) throw Error('Unknown view')
+  current = kind
+  const single = !['quad', 'wide'].includes(kind)
+  stage.className = single ? 'single' : kind
+  for (const v of views) {
+    v.el.hidden = single && v.key !== kind
+    v.button.title = single ? 'Restore views' : 'Maximize ' + v.key
+    v.button.setAttribute('aria-label', v.button.title)
+    v.button.title += ' (Space)'
+  }
+  refreshControls()
+  resize()
+  if (fit) frame()
+}
+export function guides(lines = true, triad = lines) {
+  grid = !!lines
+  axes = !!triad
+  refreshControls()
+  invalidate()
+}
+export function reset() {
+  for (const v of views) {
+    if (v.camera.isPerspectiveCamera) v.camera.fov = 42
+    v.camera.position.copy(v.home)
+    v.camera.zoom = 1
+    v.target.set(0, 0, 0)
+    v.camera.lookAt(v.target)
+    v.camera.updateProjectionMatrix()
+  }
+  invalidate()
+}
+export function frame(margin = 1.28) {
+  if (!Number.isFinite(margin) || margin < 1 || margin > 100)
+    throw Error('Frame margin must be 1–100')
+  const box = new T.Box3().setFromObject(world, true)
+  if (box.isEmpty()) return reset()
+  const center = box.getCenter(new T.Vector3()),
+    size = box.getSize(new T.Vector3())
+  const visibleOrthos = views.slice(1).filter((v) => !v.el.hidden)
+  const sharedHeight = Math.max(
+    0.001,
+    ...visibleOrthos.map((v) => {
+      const width = v.key === 'left' ? size.z : size.x
+      return Math.max((width * v.h) / v.w, v.key === 'top' ? size.z : size.y)
+    }),
+  )
+  for (const v of views) {
+    if (v.el.hidden && (v.camera.isPerspectiveCamera || !visibleOrthos.length)) continue
+    const { camera: c, target, w, h } = v
+    const dir = c.position.clone().sub(target).normalize()
+    target.copy(center)
+    let distance = Math.max(100, size.length() * 2)
+    if (c.isPerspectiveCamera) {
+      const half = Math.atan(Math.tan((c.fov * Math.PI) / 360) * Math.min(1, w / h))
+      distance = (margin * size.length() * 0.5) / Math.sin(half)
+    } else {
+      c.zoom = v.span / (margin * sharedHeight)
+    }
+    c.position.copy(center).addScaledVector(dir, distance)
+    c.lookAt(center)
+    c.updateProjectionMatrix()
+  }
+  invalidate()
+}
+export function cameraPose(position, target = [0, 0, 0], fov = 42) {
+  if (
+    ![position, target].every(
+      (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite),
+    ) ||
+    !Number.isFinite(fov) ||
+    fov < 1 ||
+    fov > 160 ||
+    vec(position).distanceTo(vec(target)) < 0.01
+  )
+    throw Error('Invalid camera')
+  const v = views[0]
+  v.camera.position.copy(vec(position))
+  v.target.copy(vec(target))
+  v.camera.fov = fov
+  v.camera.lookAt(v.target)
+  v.camera.updateProjectionMatrix()
+  invalidate()
+}
+let lighting
+export function studioMap() {
+  if (!lighting) {
+    const room = new RoomEnvironment()
+    const pmrem = new T.PMREMGenerator(renderer)
+    try {
+      lighting = pmrem.fromScene(room, 0.04)
+    } finally {
+      pmrem.dispose()
+      room.dispose()
+    }
+  }
+  return lighting.texture
+}
+
+export async function setup() {
+  specs.forEach(([key, home], i) => {
+    const el = document.createElement('section')
+    el.setAttribute('aria-label', key)
+    el.innerHTML = '<canvas></canvas>'
+    stage.append(el)
+    const camera = i
+      ? new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 10000)
+      : new T.PerspectiveCamera(42, 1, 0.01, 10000)
+    if (i === 2) camera.up.set(0, 0, -1)
+    views.push({
+      key,
+      style: defaultStyle(),
+      ref: null,
+      name: key[0].toUpperCase() + key.slice(1),
+      el,
+      ctx: el.firstChild.getContext('2d'),
+      camera,
+      target: new T.Vector3(),
+      home: vec(home),
+      span: 9,
+      w: 1,
+      h: 1,
+    })
+  })
+  const r = new T.WebGPURenderer({
+    canvas: document.querySelector('#render'),
+    antialias: true,
+    alpha: true,
+    forceWebGL: new URLSearchParams(location.search).has('webgl'),
+  })
+  await r.init()
+  renderer = r
+  r.toneMapping = T.NeutralToneMapping
+  r.autoClear = false
+  r.setPixelRatio(Math.min(2, devicePixelRatio))
+  reset()
+  refreshControls = navigation(stage, views, {
+    frame,
+    guides,
+    status,
+    display: async (command) => (await prepareDisplay([command]))(),
+    layout,
+    resize,
+    invalidate,
+    reset: async () => {
+      reset()
+      frame()
+      if (views.some((v) => v.ref)) (await prepareDisplay([['fitrefs']]))()
+    },
+  })
+  layout('quad')
+  new ResizeObserver(resize).observe(stage)
+}

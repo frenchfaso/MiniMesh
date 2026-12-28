@@ -1,0 +1,18 @@
+{
+  "name": "minimesh",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "vite": "8.4.5"
+  }
+}

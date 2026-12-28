@@ -1,0 +1,192 @@
+import { primitive, edit, extrude, bevel, edges } from './topology.js'
+import { assignSurface, inheritSurface, materialCommand } from './materials.js'
+export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
+const zero = [0, 0, 0]
+const check = (ok, msg) => {
+  if (!ok) throw Error(msg)
+}
+const finite = (n) => Number.isFinite(n) && Math.abs(n) < 1e6
+const triple = (a) => Array.isArray(a) && a.length === 3 && a.every(finite)
+const size = (s) => (finite(s) ? [s, s, s] : s)
+const add = (a, b) => {
+  check(triple(b), 'Expected XYZ triple')
+  return a.map((v, i) => v + b[i])
+}
+export function apply(state, input, materials = new Map()) {
+  const palette = new Map(materials)
+  const commands = Array.isArray(input?.[0]) ? input : [input]
+  const items = structuredClone(state)
+  let last = items.at(-1)?.id
+  const get = (id) => {
+    const obj = items.find((o) => o.id === id)
+    check(obj, 'Unknown id ' + id)
+    return obj
+  }
+  const insert = (o) => {
+    check(
+      o.id !== '.' &&
+        typeof o.id === 'string' &&
+        /^[\w.-]{1,60}$/.test(o.id) &&
+        !items.some((v) => v.id === o.id),
+      'Invalid or duplicate id ' + o.id,
+    )
+    check(items.length < 256, 'Scene limit: 256 objects')
+    inheritSurface(o, items)
+    items.push(o)
+    last = o.id
+    return o
+  }
+  for (const [index, c] of commands.entries()) {
+    try {
+      check(Array.isArray(c), 'Expected command tuple')
+      const [op, name, a, b, d, e, f, g] = c,
+        id = name === '.' ? last : name
+      if (op === 'clear') {
+        items.length = 0
+        palette.clear()
+        last = undefined
+        continue
+      }
+      if (op === 'mat') {
+        materialCommand(palette, items, c)
+        continue
+      }
+      if (['paint', 'map', 'uv'].includes(op)) {
+        const targets = id === '*' ? items : (Array.isArray(id) ? id : [id]).map(get)
+        check(targets.length, 'Expected one or more objects')
+        assignSurface(palette, items, targets, c)
+        last = targets.at(-1).id
+        continue
+      }
+      if (shapes.includes(op) || op === 'mesh') {
+        const mesh = op === 'mesh',
+          shape = mesh ? a : op
+        check(shapes.includes(shape), 'Unknown shape')
+        insert({
+          id,
+          shape,
+          mode: mesh ? 'mesh' : 'meta',
+          p: (mesh ? b : a) ?? zero,
+          s: size((mesh ? d : b) ?? 1),
+          r: (mesh ? e : f) ?? zero,
+          ...(mesh
+            ? { ...primitive(shape), sub: 0 }
+            : { blend: d ?? 0.4, subtract: e === '-', group: g ?? 'main' }),
+        })
+        if (!mesh) check(e == null || e === '-' || e === '+', 'Expected + or -')
+      } else {
+        const o = get(id)
+        last = id
+        if (op === 'del') {
+          items.splice(items.indexOf(o), 1)
+          last = items.at(-1)?.id
+        } else if (op === 'copy') insert({ ...structuredClone(o), id: a, p: add(o.p, b ?? zero) })
+        else if (op === 'array') {
+          check(
+            Number.isInteger(a) && a > 0 && a <= 256 && triple(b) && triple(d ?? zero),
+            'Expected total count, offset',
+          )
+          for (let i = 1; i < a; i++)
+            insert({
+              ...structuredClone(o),
+              id: id + i,
+              p: add(
+                o.p,
+                b.map((v) => v * i),
+              ),
+              r: add(
+                o.r,
+                (d ?? zero).map((v) => v * i),
+              ),
+            })
+        } else if (op === 'mirror') {
+          const axis = ['x', 'y', 'z'].indexOf(b ?? 'x')
+          check(axis >= 0 && axis < 3, 'Invalid axis')
+          const t = insert({ ...structuredClone(o), id: a })
+          t.p[axis] *= -1
+          t.r = t.r.map((v, i) => (i === axis ? v : -v))
+          if (t.mode === 'mesh') {
+            t.vertices.forEach((v) => (v[axis] *= -1))
+            t.faces.forEach((f) => f.reverse())
+          }
+        } else if (op === 'move') o.p = add(o.p, a)
+        else if (op === 'rotate') o.r = add(o.r, a)
+        else if (op === 'scale') {
+          check(triple(size(a)), 'Invalid scale')
+          o.s = o.s.map((v, i) => v * size(a)[i])
+        } else if (op === 'set') {
+          o.p = a ?? o.p
+          o.s = size(b ?? o.s)
+          o.r = d ?? o.r
+        } else if (op === 'blend' && o.mode === 'meta') {
+          o.blend = a
+          if (b != null) {
+            check(['+', '-'].includes(b), 'Invalid operation')
+            o.subtract = b === '-'
+          }
+        } else {
+          check(o.mode === 'mesh', 'Expected mesh or valid operation')
+          const ids = (x) => (Number.isInteger(x) ? [x] : x)
+          if (op === 'sub') {
+            check(Number.isInteger(a) && a >= 0 && a <= 3, 'Levels: 0–3')
+            o.sub = a
+          } else if (op === 'ex') {
+            check(finite(b), 'Invalid distance')
+            extrude(o, ids(a), b)
+          } else if (op === 'bev') {
+            check((b == null) === (d == null) && finite(a) && a > 0, 'Expected positive width')
+            bevel(o, b, ids(d), a)
+          } else if (op === 'edit') {
+            check(
+              triple(d ?? zero) &&
+                triple(e ?? zero) &&
+                triple(size(f ?? 1)) &&
+                size(f ?? 1).every((n) => n > 0),
+              'Invalid edit transform',
+            )
+            edit(o, {
+              kind: a,
+              ids: ids(b),
+              move: d ?? zero,
+              rotate: e ?? zero,
+              scale: size(f ?? 1),
+            })
+          } else throw Error('Unknown command ' + op)
+          check(o.faces.length * 4 ** o.sub <= 100000, 'Too many faces')
+        }
+      }
+      for (const o of items) {
+        check(
+          triple(o.p) && triple(o.r) && triple(o.s) && o.s.every((n) => n > 0),
+          'Invalid transform',
+        )
+        if (o.mode === 'meta')
+          check(
+            finite(o.blend) && o.blend >= 0 && typeof o.group === 'string',
+            'Invalid blend/group',
+          )
+      }
+    } catch (err) {
+      throw Error('#' + (index + 1) + ' ' + err.message)
+    }
+  }
+  return { items: structuredClone(items), last, palette }
+}
+export function inspect(items, id, kind, ids) {
+  if (!id) return items.map((o) => [o.id, o.mode, o.shape])
+  const o = items.find((o) => o.id === id)
+  if (!o) throw Error('Unknown id')
+  const { faces, vertices, ...info } = o
+  if (info.map?.startsWith('data:')) info.map = 'embedded'
+  if (!kind) return faces ? { ...info, v: vertices.length, f: faces.length } : info
+  if (!faces) throw Error('Mesh required')
+  const data = { face: faces, vertex: vertices, edge: edges(o).map((e) => e.ends) }[kind]
+  if (!Array.isArray(data)) throw Error('Invalid kind')
+  return (ids ?? data.map((_, i) => i)).map((i) => {
+    check(
+      Number.isInteger(i) && i >= 0 && i < data.length,
+      `Invalid ${kind} index ${i} (0–${data.length - 1})`,
+    )
+    return [i, ...data[i].map((n) => +n.toFixed(5))]
+  })
+}

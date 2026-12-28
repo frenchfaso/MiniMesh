@@ -1,0 +1,87 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three'
+import { apply } from './model.js'
+import { subdivide, triangles } from './topology.js'
+import { surface } from './field.js'
+import { geometryStats } from './stats.js'
+import { toolsFor } from './webmcp.js'
+
+test('stats for an empty scene and an empty field group', () => {
+  const empty = geometryStats([], new Map())
+  assert.equal(empty.bounds, null)
+  assert.equal(empty.vertices, 0)
+  assert.equal(empty.triangles, 0)
+  const { items } = apply([], [['sphere', 'cut', null, 1, 0, '-']])
+  const cache = new Map([['g:main', { obj: null }]])
+  const result = geometryStats(items, cache, undefined, 4)
+  assert.equal(result.groups, 1)
+  assert.equal(result.surfaces, 0)
+  assert.deepEqual(result.top, [])
+  assert.deepEqual(geometryStats(items, cache, 'cut'), {
+    id: 'cut',
+    group: 'main',
+    fields: 1,
+    vertices: 0,
+    triangles: 0,
+    bounds: null,
+  })
+})
+
+test('WebMCP stats distinguish cage and evaluated geometry, even with a matching group name', async () => {
+  const { items } = apply(
+    [],
+    [
+      ['mesh', 'main', 'box', [5, 0, 0]],
+      ['sub', '.', 1],
+      ['sphere', 'head'],
+      ['sphere', 'ear', [0.75, 0.8, 0], 0.5],
+    ],
+  )
+  const m = subdivide(items[0])
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(m.vertices.flat(), 3))
+  geometry.setIndex(m.faces.flatMap((f) => triangles(m, f).flat()))
+  const box = new Mesh(geometry)
+  box.position.set(...items[0].p)
+  const field = new Mesh(surface(items.slice(1), 32))
+  const cache = new Map([
+    ['m:main', { obj: box }],
+    ['g:main', { obj: field }],
+  ])
+  const query = toolsFor(([op, id, top]) => {
+    assert.equal(op, 'stats')
+    return geometryStats(items, cache, id, top)
+  }, '## Start\nTest').find((t) => t.name === 'mm_query')
+  const stats = (options) => query.execute({ op: 'stats', ...options })
+  const part = await stats({ id: 'main' })
+  assert.deepEqual(part, {
+    id: 'main',
+    sub: 1,
+    cage: { vertices: 8, edges: 12, faces: 6 },
+    vertices: 26,
+    triangles: 48,
+    bounds: [
+      [4, -1, -1],
+      [6, 1, 1],
+    ],
+  })
+  const all = await stats({ top: 1 })
+  assert.equal(all.n, 3)
+  assert.equal(all.meshes, 1)
+  assert.equal(all.fields, 2)
+  assert.equal(all.groups, 1)
+  assert.equal(all.surfaces, 2)
+  assert.equal(all.bounds[1][0], 6)
+  assert.deepEqual(all.cage, part.cage)
+  const head = await stats({ id: 'head' })
+  assert.deepEqual(await stats({ id: 'ear' }), { ...head, id: 'ear' })
+  assert.equal(all.triangles, part.triangles + head.triangles)
+  assert.equal(all.vertices, part.vertices + head.vertices)
+  assert.deepEqual(all.top, [
+    { group: 'main', fields: 2, vertices: head.vertices, triangles: head.triangles },
+  ])
+  await assert.rejects(stats({ id: 'missing' }), /Unknown id/)
+  await assert.rejects(stats({ top: 0 }), /top/)
+  await assert.rejects(stats({ id: 'main', top: 1 }), /top/)
+})

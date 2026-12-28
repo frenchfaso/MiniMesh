@@ -1,0 +1,188 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { apply, inspect } from './model.js'
+import { registerWebMCP, toolsFor } from './webmcp.js'
+
+const guide = readFileSync(new URL('./minimesh.md', import.meta.url), 'utf8')
+function tools(run = assert.fail, save = assert.fail) {
+  return Object.fromEntries(toolsFor(run, guide, save).map((t) => [t.name, t]))
+}
+
+test('help topics match the agent guide and return just the requested section', async () => {
+  const { mm_query: q } = tools()
+  const topics = q.inputSchema.properties.topic.enum
+  assert.deepEqual(topics, [
+    'start',
+    'techniques',
+    'robot',
+    'profiles',
+    'organic',
+    'hard_surface',
+    'subdivision',
+    'basics',
+    'stats',
+    'meta',
+    'mesh',
+    'transform',
+    'materials',
+    'textures',
+    'view',
+    'refs',
+    'examples',
+    'export',
+    'fallback',
+  ])
+  for (const topic of topics) {
+    const body = await q.execute({ op: 'help', topic })
+    assert.ok(body.length > 50)
+    assert.doesNotMatch(body, /^## /m)
+  }
+  assert.match(await q.execute({ op: 'help' }), /mm_exec/)
+  assert.match(await q.execute({ op: 'help', topic: 'mesh' }), /Catmull/)
+  await assert.rejects(q.execute({ op: 'help', topic: 'other' }), /Unknown help topic/)
+})
+
+test('modeling tools point to techniques and every suggested topic is reachable', async () => {
+  const { mm_exec, mm_query } = tools()
+  for (const t of [mm_exec, mm_query]) assert.match(t.description, /techniques/)
+  const index = await mm_query.execute({ op: 'help', topic: 'techniques' })
+  const topics = [...index.matchAll(/\| `(\w+)` \|$/gm)].map((m) => m[1])
+  assert.ok(topics.includes('subdivision'))
+  for (const topic of topics) assert.ok(await mm_query.execute({ op: 'help', topic }))
+})
+
+for (const [topic, count] of Object.entries({
+  robot: 5,
+  profiles: 1,
+  organic: 5,
+  hard_surface: 5,
+  subdivision: 3,
+  materials: 2,
+})) {
+  test(`WebMCP guide: ${topic} runs as one modeling batch`, async () => {
+    const { mm_exec, mm_query } = tools((batch) => {
+      assert.deepEqual(batch.at(-1), ['frame'])
+      return apply([], batch.slice(0, -1)).items
+    })
+    const section = await mm_query.execute({ op: 'help', topic })
+    const input = JSON.parse(section.match(/```json\n([\s\S]+?)\n```/)[1])
+    const items = await mm_exec.execute(input)
+    assert.equal(items.length, count)
+    assert.ok(items.every((o) => o.mode === (topic === 'organic' ? 'meta' : 'mesh')))
+    if (topic === 'subdivision') {
+      assert.deepEqual(
+        items.map((o) => o.sub),
+        [0, 1, 2],
+      )
+      for (const o of items.slice(1)) {
+        assert.deepEqual(o.vertices, items[0].vertices)
+        assert.deepEqual(o.faces, items[0].faces)
+      }
+    }
+    if (topic === 'profiles') {
+      const { faces, vertices } = items[0]
+      assert.ok(
+        faces[1].every((i) => Math.abs(Math.hypot(vertices[i][0], vertices[i][2]) - 0.4) < 1e-8),
+      )
+    }
+  })
+}
+
+test('one modeling batch, partial cage query and failed batch rollback', async () => {
+  let scene = []
+  const { mm_exec: e, mm_query: q } = tools((msg) => {
+    if (msg[0] === 'get') return inspect(scene, ...msg.slice(1))
+    scene = apply(scene, msg).items
+    return scene.length
+  })
+  assert.equal(
+    e.execute({
+      commands: [
+        ['sphere', 'a'],
+        ['mesh', 'm', 'box'],
+        ['sub', '.', 1],
+      ],
+    }),
+    2,
+  )
+  const get = { op: 'get', id: 'm', kind: 'face', ids: [4] }
+  const rows = await q.execute(get)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0][0], 4)
+  await assert.rejects(q.execute({ ...get, ids: [6] }), /Invalid face index 6/)
+  assert.throws(
+    () =>
+      e.execute({
+        commands: [
+          ['del', 'a'],
+          ['move', 'missing', [1, 0, 0]],
+        ],
+      }),
+    /#2/,
+  )
+  assert.equal(scene.length, 2)
+})
+
+test('query and view reject modeling operations before dispatch', async () => {
+  const seen = []
+  const { mm_query: q, mm_view: v, mm_exec: e } = tools((msg) => seen.push(msg))
+  await assert.rejects(q.execute({ op: 'undo' }))
+  await assert.rejects(q.execute({ op: 'get', id: 'm', ids: [0] }))
+  assert.throws(() => v.execute({ commands: [['shade', 'all', 'solid'], ['clear']] }))
+  assert.throws(() => e.execute({ commands: ['sphere', 'a'] }))
+  v.execute({ commands: [['frame', 1.2]] })
+  v.execute({ commands: [['shade', 'all', 'solid'], ['fitrefs']] })
+  e.execute({ commands: [['undo']] })
+  assert.deepEqual(seen, [['frame', 1.2], [['shade', 'all', 'solid'], ['fitrefs']], 'undo'])
+})
+
+test('exports are browser files, with no payload in the tool reply', async () => {
+  const models = {
+    glb: { glb: btoa('glTF') },
+    gltf: { asset: { version: '2.0' } },
+    recipe: [['clear']],
+  }
+  const files = new Map()
+  const { mm_export: x } = tools(
+    (op) => models[op],
+    (file, blob) => files.set(file, blob),
+  )
+  for (const format of Object.keys(models)) {
+    const file = 'Test.' + (format === 'recipe' ? 'json' : format)
+    const result = await x.execute({ format, name: 'Test' })
+    const blob = files.get(file)
+    assert.deepEqual(result, { downloadRequested: file, bytes: blob.size })
+    assert.equal(await blob.text(), format === 'glb' ? 'glTF' : JSON.stringify(models[format]))
+  }
+  await assert.rejects(x.execute({ format: 'glb', name: '../bad' }))
+  assert.equal(files.size, 3)
+})
+
+test('discovery via ModelContext, ToolManager or no browser integration', async () => {
+  assert.deepEqual(await registerWebMCP(assert.fail, guide, {}), { api: null, tools: [] })
+  for (const api of ['document.modelContext', 'navigator.modelContext', 'toolManager']) {
+    const registered = {}
+    const registry = {
+      registerTool: async (t) => {
+        registered[t.name] = t
+      },
+    }
+    const modern = api === 'toolManager'
+    const host = modern
+      ? { toolManager: registry }
+      : { [api.split('.')[0]]: { modelContext: registry } }
+    const result = await registerWebMCP((op) => ({ op }), guide, host)
+    assert.equal(result.api, api)
+    assert.deepEqual(result.tools, ['mm_exec', 'mm_query', 'mm_view', 'mm_export'])
+    const query = registered.mm_query
+    const info = modern ? query.naturalLanguageProperties : query
+    assert.match(info.description, /topic/)
+    assert.equal(info.inputSchema.type, 'object')
+    assert.ok(modern ? info.annotations.effectHint === 'none' : info.annotations.readOnlyHint)
+    const status = await query.execute({ op: 'status' })
+    assert.deepEqual(modern ? status.result : JSON.parse(status.content[0].text), { op: 'status' })
+    if (modern) await assert.rejects(query.execute({ op: 'undo' }))
+    else assert.equal((await query.execute({ op: 'undo' })).isError, true)
+  }
+})

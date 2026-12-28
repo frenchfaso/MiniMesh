@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+.minimesh.sock
+work/
+
+# Local exports and environment overrides
+outputs/
+.env
+.env.*
+!.env.example

@@ -1,0 +1,131 @@
+import * as T from 'three/webgpu'
+
+// Remember polygon boundaries before UV seams split vertices. Neither the edge
+// buffers nor the preview materials belong to the editable or exported scene.
+const boundaries = new WeakMap()
+const wires = new WeakMap()
+export function registerPolygons(geometry, faces) {
+  boundaries.set(geometry, { faces, position: geometry.attributes.position })
+}
+
+function wireGeometry(geometry) {
+  const polygon = boundaries.get(geometry)
+  if (!polygon) return new T.WireframeGeometry(geometry)
+  const { position, faces } = polygon
+  const indices = [],
+    seen = new Set()
+  for (const face of faces) {
+    let a = face.at(-1)
+    for (const b of face) {
+      const key = Math.min(a, b) * position.count + Math.max(a, b)
+      if (!seen.has(key)) {
+        seen.add(key)
+        indices.push(a, b)
+      }
+      a = b
+    }
+  }
+  boundaries.delete(geometry)
+  const edges = new T.BufferGeometry()
+  edges.setAttribute('position', position)
+  edges.setIndex(indices)
+  return edges
+}
+
+function wire(obj, material) {
+  const g = obj.geometry
+  let lines = wires.get(g)
+  if (!lines) {
+    lines = new T.LineSegments(wireGeometry(g), material)
+    lines.matrixAutoUpdate = false
+    wires.set(g, lines)
+    g.addEventListener('dispose', () => lines.geometry.dispose())
+  }
+  lines.material = material
+  lines.matrix.copy(obj.matrixWorld)
+  lines.matrixWorldNeedsUpdate = true
+  return lines
+}
+
+const clay = [false, true].map(
+  (flatShading) =>
+    new T.MeshStandardMaterial({
+      color: 0xbfc1c6,
+      roughness: 0.78,
+      side: T.DoubleSide,
+      flatShading,
+    }),
+)
+const ink = new T.LineBasicMaterial({
+  color: 0x100e20,
+  transparent: true,
+  opacity: 0.62,
+  depthWrite: false,
+})
+const lightInk = new T.LineBasicMaterial({
+  color: 0xe1dbff,
+  transparent: true,
+  opacity: 0.52,
+  depthWrite: false,
+})
+const biased = new WeakMap()
+function offset(material) {
+  if (!biased.has(material)) {
+    const copy = material.clone()
+    copy.polygonOffset = true
+    copy.polygonOffsetFactor = 1
+    copy.polygonOffsetUnits = 1
+    biased.set(material, copy)
+    material.addEventListener('dispose', () => copy.dispose())
+  }
+  return biased.get(material)
+}
+
+export function drawView(renderer, scene, world, v) {
+  const { mode, opacity, overlay } = v.style
+  if (!opacity) return
+  const onlyLines = mode === 'wireframe'
+  const drawEdges = onlyLines || (overlay && mode !== 'xray')
+  if (mode === 'solid' && !drawEdges) return renderer.render(scene, v.camera)
+  if (onlyLines) {
+    v.wireframe ??= new T.LineBasicMaterial({
+      color: 0xc2b1ff,
+      transparent: true,
+      depthWrite: false,
+    })
+    v.wireframe.opacity = opacity
+  } else if (mode === 'xray') {
+    v.xray ??= new T.MeshStandardMaterial({
+      color: 0xb6b1e6,
+      roughness: 0.52,
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+    })
+    v.xray.opacity = opacity
+  }
+  const originals = world.children.map((obj) => obj.material)
+  const lines = []
+  const visible = world.visible
+  try {
+    if (drawEdges) world.updateMatrixWorld()
+    for (const obj of world.children) {
+      if (mode === 'clay') obj.material = clay[Number(obj.material.flatShading)]
+      if (mode === 'xray') obj.material = v.xray
+      if (drawEdges) {
+        const { r, g, b } = obj.material.color
+        const pen = r + g + b < 0.45 ? lightInk : ink
+        const edge = wire(obj, onlyLines ? v.wireframe : pen)
+        lines.push(edge)
+        scene.add(edge)
+        if (!onlyLines) obj.material = offset(obj.material)
+      }
+    }
+    if (onlyLines) world.visible = false
+    renderer.render(scene, v.camera)
+  } finally {
+    world.visible = visible
+    world.children.forEach((obj, i) => (obj.material = originals[i]))
+    for (const edge of lines) scene.remove(edge)
+  }
+}

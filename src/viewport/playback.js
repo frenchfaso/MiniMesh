@@ -15,7 +15,7 @@ const ghosts = [0x629eff, 0xffac76].map(
     }),
 )
 export function createPlayback(stage, views, invalidate) {
-  let controller
+  let controller, runtime
   let animation = null,
     clip = null,
     time = 0,
@@ -35,7 +35,9 @@ export function createPlayback(stage, views, invalidate) {
       views,
       invalidate,
       animation: () => animation,
-      resume: () => {
+      graph: () => runtime,
+      onExit: (gym) => {
+        if (gym) clearPlayback()
         stamp = performance.now()
         invalidate()
       },
@@ -58,21 +60,23 @@ export function createPlayback(stage, views, invalidate) {
     delete stage.dataset.sheet
     invalidate()
   }
-  function stop() {
+  function clearPlayback() {
     exitSheet()
     speed = 0
     clip = null
     time = 0
     trails = []
+  }
+  function stop() {
+    clearPlayback()
     animation?.reset()
   }
-  function install(next) {
+  function install(next, graph) {
     controller?.exit()
-    const old = animation
+    runtime = graph
     animation = next
     debug = {}
     stop()
-    old?.rig.dispose()
     controller?.refresh()
   }
   function buildTrails() {
@@ -94,10 +98,12 @@ export function createPlayback(stage, views, invalidate) {
       controller.start(name)
       return info()
     }
-    controller.exit()
-    if (op === 'stop') stop()
-    else if (op === 'pause') speed = 0
-    else if (op === 'debug') {
+    // A rejected seek, sheet or debug request must not interrupt Play Mode.
+    if (op === 'stop' || op === 'pause') {
+      controller.exit()
+      if (op === 'stop') stop()
+      else speed = 0
+    } else if (op === 'debug') {
       check(
         record(name) &&
           Object.keys(name).every((k) => ['bones', 'ik', 'trails', 'onion'].includes(k)),
@@ -120,6 +126,7 @@ export function createPlayback(stage, views, invalidate) {
             name.trails.every((id) => animation?.rig.nodes.has(id)),
           'Expected up to 16 trail IDs',
         )
+      controller.exit()
       debug = structuredClone(name)
       buildTrails()
     } else {
@@ -144,6 +151,7 @@ export function createPlayback(stage, views, invalidate) {
         )
         tiles = { view, count }
       } else throw Error('Unknown playback command')
+      controller.exit()
       animation.sample(name, start)
       clip = next
       time = start
@@ -180,9 +188,12 @@ export function createPlayback(stage, views, invalidate) {
     canvas.hidden = !(sheet || debug.bones || debug.ik || trails.length)
     if (!canvas.hidden) {
       const ratio = Math.min(2, devicePixelRatio)
-      canvas.width = stage.clientWidth * ratio
-      canvas.height = stage.clientHeight * ratio
+      const width = Math.floor(stage.clientWidth * ratio)
+      const height = Math.floor(stage.clientHeight * ratio)
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+      ctx.clearRect(0, 0, stage.clientWidth, stage.clientHeight)
     }
   }
 

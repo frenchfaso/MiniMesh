@@ -1,0 +1,150 @@
+import { slots } from '../animation/controller.js'
+import { check, identifier, record, finite } from '../animation/schema.js'
+import { stations } from '../animation/gym.js'
+
+// [default, minimum, maximum]. The same table powers validation, runtime and WebMCP.
+const base = {
+  input: ['Normalized gamepad and keyboard. Deadzone is radial.', { deadzone: [0.16, 0, 0.9] }],
+  motor: [
+    'Character turn response /s, jump in heights/s and gravity in heights/s². Step and mantle are rise limits in body heights. Vault crosses narrow obstacles up to its rise limit. Roll sets the minimum drop for a running landing roll. Zero disables each assist.',
+    {
+      turn: [16, 0.1, 100],
+      jump: [3.15, 0.1, 15],
+      gravity: [7.5, 0.1, 50],
+      step: [0.24, 0, 0.35],
+      mantle: [0.6, 0, 0.85],
+      vault: [0.7, 0, 0.9],
+      roll: [1.1, 0, 10],
+    },
+  ],
+  animator: [
+    'Match clips by name. Optional speed in units/s defaults to Walk stride or 0.9 × height. Set a slot to null to disable it.',
+    {},
+  ],
+  orbit: [
+    'Follow pivot. Distance in body heights, vertical FOV in degrees, sensitivity multiplier.',
+    { distance: [3.55, 0.5, 50], fov: [49, 10, 120], sensitivity: [1, 0.1, 10] },
+  ],
+  eyes: [
+    'First person. Height from feet as fraction of body, FOV in degrees, sensitivity multiplier.',
+    { height: [0.9, 0, 2], fov: [75, 10, 120], sensitivity: [1, 0.1, 10] },
+  ],
+  flight: [
+    'Free flight speed in units/s, boost multiplier, velocity response /s.',
+    { speed: [8, 0.01, 1000], boost: [3, 1, 20], response: [7, 0.1, 100] },
+  ],
+  drive: [
+    'Arcade car. Forward/reverse limits in units/s, acceleration, brake and coast in units/s², steering in rad/s.',
+    {
+      speed: [16, 0.01, 1000],
+      reverse: [6, 0.01, 500],
+      accel: [8, 0.01, 500],
+      brake: [18, 0.01, 500],
+      coast: [3, 0, 500],
+      steer: [2.2, 0.1, 10],
+    },
+  ],
+  trigger: [
+    'Sphere centered on this node. Emits enter/exit when the player center crosses radius in scene units.',
+    { radius: [1, 0.001, 1e5] },
+  ],
+  gym: ['Height-scaled course. Station selects the spawn lane.', {}],
+}
+const presets = {
+  thirdPerson: [
+    'Camera-relative character. Left moves, right orbits, full tilt runs, east jumps, left trigger strafes.',
+    ['input', 'motor', 'animator', 'orbit'],
+  ],
+  firstPerson: [
+    'Eye camera. Left strafes and walks, right looks, full tilt runs, east jumps. Body hidden in play.',
+    ['input', 'motor', 'animator', 'eyes'],
+  ],
+  fly: [
+    'Free flight. Left moves relative to view, right looks, shoulders descend/ascend (Q/E), south boosts (Shift). No collisions.',
+    ['input', 'flight', 'orbit'],
+  ],
+  car: [
+    'Chase camera. Left steers, right orbits, RT drives, LT brakes then reverses (WASD). South brakes (Space).',
+    ['input', 'drive', 'orbit'],
+  ],
+}
+export const motors = ['motor', 'flight', 'drive']
+export const cameras = ['orbit', 'eyes']
+const isPreset = (name) => typeof name === 'string' && Object.hasOwn(presets, name)
+function defaults(type) {
+  check(typeof type === 'string' && Object.hasOwn(base, type), 'Unknown component. Query nodes')
+  if (type === 'gym') return { station: 'start' }
+  return Object.fromEntries(Object.entries(base[type][1]).map(([k, [v]]) => [k, v]))
+}
+export function configure(type, options = {}) {
+  check(record(options), 'Expected component options')
+  if (isPreset(type)) {
+    const parts = presets[type][1]
+    check(
+      Object.keys(options).every((k) => parts.includes(k)),
+      'Expected nested options for ' + parts.join(', '),
+    )
+    return Object.fromEntries(parts.map((k) => [k, configure(k, options[k])[k]]))
+  }
+  const params = defaults(type)
+  for (const [k, v] of Object.entries(options)) {
+    const range = Object.hasOwn(base[type][1], k) && base[type][1][k]
+    const valid =
+      type === 'animator'
+        ? k === 'speed'
+          ? finite(v) && v > 0
+          : slots.includes(k) && (v === null || identifier(v))
+        : type === 'gym'
+          ? k === 'station' && typeof v === 'string' && Object.hasOwn(stations, v)
+          : range && finite(v) && v >= range[1] && v <= range[2]
+    check(valid, 'Invalid ' + type + ' option ' + k + '. Query nodes with id ' + type)
+    params[k] = v
+  }
+  return { [type]: params }
+}
+// Match a hand-built controller against the same composition as the shorthand.
+export function controllerType(motor, camera) {
+  const pair = Object.entries(presets).find(
+    ([, [, parts]]) => parts.includes(motor) && parts.includes(camera),
+  )
+  check(pair, 'Incompatible motor and camera')
+  return { name: pair[0], parts: pair[1][1] }
+}
+
+export function addComponent(parts, type, options) {
+  if (isPreset(type)) {
+    for (const key of [...motors, ...cameras, 'input', 'animator']) delete parts[key]
+  }
+  Object.assign(parts, configure(type, options))
+}
+export function catalog(id) {
+  if (id === undefined)
+    return {
+      base: Object.keys(base),
+      controllers: Object.keys(presets),
+      help: 'Query nodes with id for defaults and limits. See help scenes and nodes.',
+    }
+  if (isPreset(id))
+    return {
+      use: ['add', 'player', id],
+      description: presets[id][0],
+      defaults: configure(id),
+      extend:
+        'Pass nested overrides, or add each listed component separately. Query nodes by component id for ranges.',
+    }
+  const params = defaults(id)
+  return {
+    use: ['add', 'id', id],
+    description: base[id][0],
+    defaults: params,
+    ...(id === 'gym'
+      ? { stations: Object.keys(stations) }
+      : id === 'animator'
+        ? { slots: [...slots] }
+        : {
+            ranges: Object.fromEntries(
+              Object.entries(base[id][1]).map(([k, [, min, max]]) => [k, [min, max]]),
+            ),
+          }),
+  }
+}

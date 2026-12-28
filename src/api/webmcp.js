@@ -44,14 +44,53 @@ async function exportFile(run, save, { format, name = 'MiniMesh' }) {
 
 export function toolsFor(run, guide, save = download) {
   const help = createHelp(guide)
+  async function query({
+    op,
+    id,
+    top,
+    kind,
+    ids,
+    topic = 'start',
+    clip,
+    time,
+    feet,
+    floor,
+    threshold,
+    samples,
+  }) {
+    if (op === 'components' && (typeof id !== 'string' || !id))
+      throw Error('Expected node path in id. Query tree first')
+    if (op === 'nodes' || op === 'tree' || op === 'components') return run([op, id])
+    if (op === 'playback' || op === 'gamepads') return run(op)
+    if (['animation', 'rig', 'pose', 'weights', 'diagnostics'].includes(op))
+      return run([op, { id, ids, clip, time, feet, floor, threshold, samples }])
+    if (op === 'start') {
+      const section = help.read(topic)
+      return { ...(await run('start')), guide: section }
+    }
+    if (op === 'help') return help.read(topic)
+    if (op === 'materials') return run(['materials', id])
+    if (op === 'stats') return run(['stats', id, top])
+    if (op === 'get') {
+      if (typeof id !== 'string' || !id) throw Error('Expected id')
+      if (kind !== undefined && !['vertex', 'edge', 'face'].includes(kind))
+        throw Error('Unknown component kind')
+      if (
+        ids !== undefined &&
+        (!kind || !Array.isArray(ids) || !ids.every((i) => Number.isInteger(i) && i >= 0))
+      )
+        throw Error('Expected kind and row indices')
+      return run(['get', id, kind, ids])
+    }
+    if (!['status', 'list', 'refs', 'recipe'].includes(op)) throw Error('Unknown query')
+    return run(op)
+  }
   return [
     tool(
       'mm_exec',
-      'Model, rig or animate in one atomic batch. See help animation for clips. Bare shapes fuse. Use res for field density and freeze for editable triangles. Use mesh for separate parts. Returns {n,tri}. Screenshot this tab after each pass. See mm_query help topics commands or techniques.',
+      'Model, animate or compose scenes atomically. Bare shapes fuse. Use mesh for parts. See help techniques or scenes. Screenshot this tab after edits.',
       {
-        commands: tupleList(
-          'Example [["mesh","body","box"],["bev",".",0.15],["sub",".",2],["frame"]]. "." targets the last part. Frame last. Undo/redo alone, e.g. [["undo",2]].',
-        ),
+        commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
       },
       ['commands'],
       ({ commands }) => {
@@ -63,98 +102,80 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_query',
-      'Start here with {"op":"start"} for scene status, command map and first example. {"op":"help","topic":"commands"} lists tuple signatures. Use techniques to choose a workflow. list gives IDs, get reads one part or cage rows, stats reports geometry costs.',
+      '{"op":"start"} gives scene + map. Add topic for focused help. {"op":"help","topic":"commands"} for signatures, techniques for workflows. Query nodes + id for controller defaults. Combine reads with {"op":"batch","queries":[{"op":"stats"},{"op":"list"}]}.',
       {
+        queries: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 8,
+          items: { type: 'object', required: ['op'] },
+        },
         op: choices(
+          'start',
+          'help',
+          'batch',
+          'status',
+          'list',
+          'get',
+          'stats',
+          'materials',
+          'refs',
           'animation',
           'rig',
           'pose',
           'weights',
           'diagnostics',
           'playback',
-          'start',
-          'status',
-          'stats',
-          'materials',
-          'list',
-          'get',
-          'refs',
+          'gamepads',
+          'nodes',
+          'tree',
+          'components',
           'recipe',
-          'help',
         ),
-        clip: { type: 'string', description: 'Clip name for animation, pose or diagnostics.' },
-        time: { type: 'number', minimum: 0, description: 'Pose time in seconds.' },
-        feet: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Diagnostic contact markers.',
-        },
+        clip: { type: 'string' },
+        time: { type: 'number', minimum: 0 },
+        feet: { type: 'array', items: { type: 'string' } },
         floor: { type: 'number' },
         threshold: { type: 'number', minimum: 0 },
         samples: { type: 'integer', minimum: 2, maximum: 600 },
-        topic: { ...choices(...help.topics), description: 'One help section. Defaults to start.' },
+        topic: choices(...help.topics),
         id: {
           type: 'string',
           minLength: 1,
           description:
-            'Part or rig node. Required for get and weights. Optional for pose, rig, stats or materials.',
+            'Required for get, weights and components. Optional node type for nodes or path for tree.',
         },
-        top: {
-          type: 'integer',
-          minimum: 1,
-          maximum: 256,
-          description: 'Scene stats only. Rank by triangle count.',
-        },
+        top: { type: 'integer', minimum: 1, maximum: 256, description: 'Stats by triangles.' },
         kind: choices('vertex', 'edge', 'face'),
         ids: {
           type: 'array',
-          description: 'Zero-based get rows with kind, or 1–128 render vertex indices for weights.',
+          description: 'Row indices for get or weights.',
           items: { type: 'integer', minimum: 0 },
         },
       },
       ['op'],
-      async ({
-        op,
-        id,
-        top,
-        kind,
-        ids,
-        topic = 'start',
-        clip,
-        time,
-        feet,
-        floor,
-        threshold,
-        samples,
-      }) => {
-        if (op === 'playback') return run('playback')
-        if (['animation', 'rig', 'pose', 'weights', 'diagnostics'].includes(op))
-          return run([op, { id, ids, clip, time, feet, floor, threshold, samples }])
-        if (op === 'start') return { ...(await run('status')), guide: help.read() }
-        if (op === 'help') return help.read(topic)
-        if (op === 'materials') return run(['materials', id])
-        if (op === 'stats') return run(['stats', id, top])
-        if (op === 'get') {
-          if (typeof id !== 'string' || !id) throw Error('Expected id')
-          if (kind !== undefined && !['vertex', 'edge', 'face'].includes(kind))
-            throw Error('Unknown component kind')
-          if (
-            ids !== undefined &&
-            (!kind || !Array.isArray(ids) || !ids.every((i) => Number.isInteger(i) && i >= 0))
-          )
-            throw Error('Expected kind and row indices')
-          return run(['get', id, kind, ids])
-        }
-        if (!['status', 'list', 'refs', 'recipe'].includes(op)) throw Error('Unknown query')
-        return run(op)
+      async (input) => {
+        if (input.op !== 'batch') return query(input)
+        const { queries } = input
+        if (!Array.isArray(queries) || !queries.length || queries.length > 8)
+          throw Error('Expected 1–8 queries')
+        return Promise.all(
+          queries.map(async (request, index) => {
+            try {
+              return await query(request)
+            } catch (error) {
+              throw Error('#' + (index + 1) + ' ' + error.message)
+            }
+          }),
+        )
       },
     ),
     tool(
       'mm_view',
-      'Try controller for gamepad or keyboard Play Mode. Send controller, play, pause, stop, seek, sheet or debug alone (help playback). Run view, camera, guides or reset alone. Batch shade, overlay, ref, fitrefs, pan, zoom, ortho and optional final frame. See help topics view and refs.',
+      'Preview only. Send view, camera, guides, reset or playback alone. See help view, refs, playback or controller.',
       {
         commands: tupleList(
-          'Example [["view","quad",true]] to frame, or [["shade","all","clay"],["overlay","all",true]] to inspect edges.',
+          '[["controller"]] for Play Mode or [["shade","all","clay"],["overlay","all",true]].',
         ),
       },
       ['commands'],
@@ -168,7 +189,7 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_export',
-      'Download GLB/glTF with baked animation clips or editable recipe JSON before reload. Name omits extension. Returns filename and size. Verify download in the browser.',
+      'Download animated GLB/glTF or editable recipe JSON. Omit extension. Verify download.',
       {
         format: choices('glb', 'gltf', 'recipe'),
         name: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,80}$' },
@@ -179,7 +200,7 @@ export function toolsFor(run, guide, save = download) {
   ]
 }
 
-export async function registerWebMCP(run, guide, host = window) {
+export async function registerWebMCP(run, guide, host = window, painted) {
   const tools = toolsFor(run, guide)
   // Older Chromium builds and embedded browsers use ModelContext.
   for (const api of ['document.modelContext', 'navigator.modelContext', 'toolManager']) {
@@ -212,6 +233,7 @@ export async function registerWebMCP(run, guide, host = window) {
                 if (!ready)
                   throw Error('MiniMesh tools are unavailable. Rediscover tools in this tab.')
                 const value = await execute(input)
+                if (name === 'mm_exec' || name === 'mm_view') await painted?.()
                 if (modern) return { result: value }
                 const text = typeof value === 'string' ? value : JSON.stringify(value)
                 return { content: [{ type: 'text', text }] }

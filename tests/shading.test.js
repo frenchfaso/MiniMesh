@@ -52,3 +52,31 @@ test('quad overlay omits diagonals and restores mesh even when rendering fails',
   geometry.dispose()
   assert.equal(disposed, true)
 })
+
+test('instances share line buffers but keep separate transforms and respect hidden parents', () => {
+  const scene = new T.Scene(),
+    world = new T.Group(),
+    hidden = new T.Group()
+  const a = new T.Mesh(new T.BoxGeometry()),
+    b = a.clone()
+  a.position.x = -3
+  b.position.x = 3
+  hidden.visible = false
+  hidden.add(a.clone())
+  world.add(a, b, hidden)
+  scene.add(world)
+  const renderer = {
+    render() {
+      const lines = scene.children.filter((n) => n.isLineSegments)
+      assert.equal(lines.length, 2)
+      assert.equal(lines[0].geometry, lines[1].geometry)
+      assert.deepEqual(
+        lines.map((l) => l.matrix.elements[12]),
+        [-3, 3],
+      )
+    },
+  }
+  for (const mode of ['wireframe', 'solid'])
+    drawView(renderer, scene, world, { style: { mode, opacity: 1, overlay: true } })
+  assert.deepEqual(scene.children, [world])
+})

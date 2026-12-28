@@ -117,6 +117,8 @@ button:disabled {
   display: block;
 }
 dialog {
+  max-height: 92vh;
+  overflow: auto;
   font:
     13px/1.5 system-ui,
     sans-serif;

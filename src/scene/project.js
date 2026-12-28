@@ -1,0 +1,127 @@
+import { apply } from '../model/model.js'
+import { appendRecipe, commandError } from '../api/commands.js'
+import { check, identifier, triple } from '../animation/schema.js'
+import { addComponent } from './nodes.js'
+
+const empty = () => ({ items: [], palette: new Map(), motion: [], nodes: new Map() })
+const ops = new Set(['scene', 'unload', 'instance', 'node', 'add', 'on', 'remove'])
+function editGraph(nodes, scenes, [op, id, a, b, c]) {
+  const get = (key) => {
+    check(nodes.has(key), 'Unknown node ' + key)
+    return nodes.get(key)
+  }
+  if (op === 'instance' || op === 'node') {
+    const instance = op === 'instance'
+    const name = instance ? a : id,
+      parent = (instance ? c : a) ?? null
+    if (instance) check(scenes.has(id), 'Unknown scene ' + id)
+    check(identifier(name) && !nodes.has(name), 'Invalid or duplicate node ' + name)
+    check(nodes.size < 256, 'Scene limit: 256 nodes')
+    if (parent !== null) get(parent)
+    check(b == null || triple(b), 'Expected local XYZ')
+    nodes.set(name, {
+      id: name,
+      parent,
+      p: b ?? [0, 0, 0],
+      source: instance ? id : null,
+      components: {},
+      signals: [],
+    })
+    return
+  }
+  const node = get(id)
+  if (op === 'remove' && a !== undefined) {
+    check(typeof a === 'string' && Object.hasOwn(node.components, a), 'Unknown component ' + a)
+    delete node.components[a]
+  } else if (op === 'remove') {
+    const removed = new Set([id])
+    for (const child of nodes.values()) if (removed.has(child.parent)) removed.add(child.id)
+    for (const key of removed) nodes.delete(key)
+    for (const item of nodes.values())
+      item.signals = item.signals.filter(([, action]) => !removed.has(action[1]))
+  } else if (op === 'add') {
+    addComponent(node.components, a, b)
+  } else {
+    check(['enter', 'exit', 'jump', 'land'].includes(a), 'Expected enter, exit, jump or land')
+    check(
+      Array.isArray(b) &&
+        b.length === 3 &&
+        (b[0] === 'move' ? triple(b[2]) : b[0] === 'show' && typeof b[2] === 'boolean'),
+      'Expected [move,id,XYZ] or [show,id,boolean]',
+    )
+    get(b[1])
+    node.signals.push([a, b])
+  }
+}
+
+// Store definitions, never live objects, in the undo stack. Only changed definitions
+// are copied. Recipe replay keeps scene switches in the original order.
+export function editProject(state, edits, indices) {
+  const scenes = new Map(state.scenes)
+  let active = state.active,
+    model = scenes.get(active) ?? {
+      items: state.items,
+      palette: state.palette,
+      motion: state.motion,
+      nodes: new Map(),
+    }
+  let recipe = state.recipe.slice()
+  function save(next) {
+    model = next
+    if (active) {
+      scenes.set(active, model)
+    }
+  }
+  for (let i = 0; i < edits.length;) {
+    const row = edits[i],
+      [op, id] = row
+    if (!ops.has(op)) {
+      let j = i + 1
+      while (j < edits.length && !ops.has(edits[j][0])) j++
+      const commands = edits.slice(i, j)
+      const result = apply(model.items, commands, model.palette, indices.slice(i, j), model.motion)
+      if (commands.some((c) => c[0] === 'clear')) {
+        active = undefined
+        scenes.clear()
+        model = empty()
+      }
+      recipe = appendRecipe({ items: model.items, recipe }, commands)
+      save({ ...result, nodes: model.nodes })
+      i = j
+      continue
+    }
+    try {
+      if (op === 'scene') {
+        check(identifier(id), 'Invalid scene name')
+        if (active) model = scenes.get(id) ?? empty()
+        active = id
+        save(model)
+      } else if (op === 'unload') {
+        check(scenes.has(id) && active !== id, 'Choose an inactive scene')
+        for (const [name, def] of scenes)
+          for (const n of def.nodes.values()) check(n.source !== id, 'Used in ' + name)
+        scenes.delete(id)
+      } else {
+        check(active, 'Name the scene first')
+        if (model.nodes === state.scenes?.get(active)?.nodes)
+          save({ ...model, nodes: structuredClone(model.nodes) })
+        editGraph(model.nodes, scenes, row)
+        if (op === 'instance') {
+          const seen = new Set()
+          function visit(name) {
+            check(name !== active, 'Scene cycle via ' + id)
+            if (seen.has(name)) return
+            seen.add(name)
+            for (const n of scenes.get(name).nodes.values()) if (n.source) visit(n.source)
+          }
+          visit(id)
+        }
+      }
+      recipe.push(row)
+    } catch (error) {
+      throw commandError(indices[i], row, error.message)
+    }
+    i++
+  }
+  return { ...model, active, scenes, recipe }
+}

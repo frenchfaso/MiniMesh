@@ -29,17 +29,53 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 
 ## Play Mode
 
-With a character and animation clips loaded, press **Enter**, press **Start** on a standard gamepad, or click the gamepad icon. Focus the tab and press a controller button to let the browser detect it. Press **Esc** to return to your original view. The preview treats the scene as one character and works best with in-place clips.
+With a character and animation clips loaded, press **Enter**, press **Start** on a supported gamepad, or click the gamepad icon. Focus the tab and press a controller button to let the browser detect it. Press **Esc** to return to your original view. Leaving the gym stops playback and restores the modeling pose. The course exists only during the test, so it never affects editor framing. A standalone character uses in-place clips. A composed level moves only the player subtree.
 
-| Gamepad | Keyboard or mouse | Action |
-| --- | --- | --- |
-| Left stick / D-pad | WASD | Walk, run at full stick deflection |
-| Right stick | Drag | Orbit the follow camera |
-| RT / LT | Shift / C | Sprint / slow motion |
-| A / B / X / Y | Space / K / J / L | Jump / dodge / attack / interact |
-| LB / RB | Q / E | Try the previous or next clip |
+### Scenes and controllers
 
-Actions depend on available clips. With Idle, Walk and Wave, press A or Space to wave. See [playback](minimesh.md#playback) for custom bindings.
+A project stores named definitions in one recipe. Switch with `scene`, reuse with `instance` and inspect with `tree`. The active definition expands into Three.js groups. Instances share source geometry and materials while keeping their own rigs and transforms. Play Mode resets movement and signal effects on exit. Save the complete recipe before reloading. Switch to a model definition for GLB or glTF.
+
+Use [scenes](minimesh.md#scenes) and [nodes](minimesh.md#nodes) for examples. The four presets expand into ordinary components. One player can control a level. Character presets require animated geometry. The car uses arcade steering and the gym's collision solver. Free flight ignores obstacles.
+
+To extend a controller, replace a component or attach a child pivot, trigger or signal through WebMCP. To implement a new behavior in source, define its parameters in `src/scene/nodes.js`, compose it in `src/scene/runtime.js` and connect its simulation in `src/viewport/play-mode.js`. Keep device profiles separate from movement rules. Cover defaults, overrides, reset and recipe replay in tests.
+
+### Third-person controls
+
+Play Mode uses one third-person layout based on The Witcher 3. The gym and the empty stage share it. The same physical positions perform the same actions across controllers, even when the button labels differ.
+
+Move relative to the camera. Push lightly to walk and farther to run. Pull back to turn and approach the camera. Hold focus to face away from the camera while strafing, backpedaling or dodging. MiniMesh uses focus to test combat movement without a target.
+
+| Action | Position | Xbox | PlayStation | 8BitDo Lite 2 | Keyboard / mouse |
+| --- | --- | --- | --- | --- | --- |
+| Move | Left stick | LS | LS | LS | WASD |
+| Orbit | Right stick | RS | RS | RS | Drag |
+| Run at top speed | Full tilt | LS | LS | LS | Shift + WASD |
+| Interact at rest | South | A | × | B | E |
+| Jump or climb | East | B | ○ | A | Space or V |
+| Focus | Hold left trigger | LT | L2 | ZL | F |
+| Dodge | Focus + east | LT + B | L2 + ○ | ZL + A | K |
+| Fast / strong attack | West / north | X / Y | □ / △ | Y / X | J / L |
+| Grab in midair | Hold north | Y | △ | X | L |
+| Slow motion | Right trigger | RT | R2 | ZR | C |
+| Previous / next clip | Shoulders | LB / RB | L1 / R1 | L / R | [ / ] |
+| Next lane | Select if mapped | View | Share / Create | − | T |
+| Toggle Play Mode | Start | Menu | Options | + | Enter |
+
+Approach a step, narrow barrier or platform head-on for automatic traversal. Jump toward a high ledge and keep moving forward to climb. Center the stick to hang or pull back to drop. For manual grip hold north in the air, then release to drop or jump again to climb.
+
+For a high drop, select the drop lane and run forward. With a RollLand clip and sufficient speed the motor checks the entire landing path before committing to a shoulder roll. Low momentum or an obstruction keeps the regular impact recovery.
+
+The reusable `CharacterMotor` in `src/animation/motor.js` takes a course with axis-aligned blocks (`x, z, width, depth, height` in body heights), optional limits and a stair flight. `Gym` supplies the example course and spawn points. The motor selects the action from obstacle height, width and clearance. Play Mode samples clips against progress through that action, descent speed or landing impact. It adjusts compatible biped rigs for stance, slopes, stairs and ledges. Clips are exportable. Course geometry and runtime corrections stay out of exports.
+
+Use `["controller",{"gym":false}]` for an empty stage. See [controller](minimesh.md#controller) for clip and speed overrides.
+
+### Controller mappings
+
+Standard controllers use the browser layout directly. For unmapped devices, MiniMesh loads a local catalog once and caches the result for each device shape. Run `./mm gamepads` to see the selected index, raw inputs, profile and any mismatch. The 8BitDo Lite 2 Bluetooth layout was measured on macOS. Other browser-specific layouts and platform-specific SDL candidates come from [four pinned sources](gamepad-licenses.txt).
+
+SDL numbering can differ from the browser even when control counts match. Treat SDL profiles as best effort. Unknown IDs, incompatible layouts and ambiguous matches fall back to keyboard controls. To add a verified exception, record the browser ID, button count, axes and physical controls, then add a narrow match in `src/viewport/pad-profiles.js` and a regression fixture.
+
+Run `node tools/gamepads.js` to refresh the checked-in catalog and notices after reviewing source revisions. The generator alone needs network access. For offline regeneration pass a cache directory containing `owner/repo/filename` for each input and license. Tests and normal builds use the checked-in data.
 
 ## Save and reopen
 

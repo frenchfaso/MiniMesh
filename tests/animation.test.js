@@ -425,3 +425,23 @@ for (const binary of [false, true])
     close(point(mesh).distanceTo(expected), 0)
     close(point(a.rig.meshes.get('part')).distanceTo(expected), 0)
   })
+
+test('retargeting preserves gait phase and scales travel on the destination rig', () => {
+  const a = run([
+    ['autorig', 'robot', { prefix: 'a_', bind: 'none' }],
+    ['autorig', 'robot', { prefix: 'b_', bind: 'none' }],
+    ['clip', 'Walk', 1, 'loop'],
+    ['walk', 'a_', 0.2, 2],
+    ['retarget', 'Walk', 'Run', ['a_', 'b_'], 1.5],
+  ])
+  const clip = a.clip('Run')
+  close(clip.walkSpeed, 1.2)
+  assert.equal(clip.walkCycles, 2)
+  assert.deepEqual(
+    clip.walkLegs.map((row) => row.slice(0, 3).map((j) => j.name)),
+    [
+      ['b_leg_L', 'b_knee_L', 'b_foot_L'],
+      ['b_leg_R', 'b_knee_R', 'b_foot_R'],
+    ],
+  )
+})

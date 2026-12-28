@@ -93,3 +93,31 @@ test('WebMCP stats distinguish cage and evaluated geometry, even with a matching
   await assert.rejects(stats({ top: 0 }), /top/)
   await assert.rejects(stats({ id: 'main', top: 1 }), /top/)
 })
+
+test('scene stats count each placement and disambiguate ranked parts by instance path', () => {
+  const { items } = apply([], ['mesh', 'panel', 'box'])
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(items[0].vertices.flat(), 3))
+  geometry.setIndex(items[0].faces.flatMap((f) => triangles(items[0], f).flat()))
+  const instances = ['left', 'pair/right'].map((path, i) => {
+    const obj = new Mesh(geometry)
+    obj.position.x = i ? 3 : -3
+    return { path, items, cache: new Map([['m:panel', { obj }]]) }
+  })
+  const stats = geometryStats([], new Map(), undefined, 2, instances)
+  assert.equal(stats.n, 2)
+  assert.equal(stats.triangles, 24)
+  assert.deepEqual(stats.cage, { vertices: 16, edges: 24, faces: 12 })
+  assert.deepEqual(stats.bounds, [
+    [-4, -1, -1],
+    [4, 1, 1],
+  ])
+  assert.deepEqual(
+    stats.top.map((row) => [row.path, row.id]),
+    [
+      ['left', 'panel'],
+      ['pair/right', 'panel'],
+    ],
+  )
+  assert.throws(() => geometryStats([], new Map(), 'panel', undefined, instances), /Unknown id/)
+})

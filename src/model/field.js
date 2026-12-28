@@ -1,5 +1,5 @@
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js'
-import { Box3, Matrix4, BufferGeometry, Float32BufferAttribute } from 'three'
+import { Box3, Matrix4, BufferGeometry, BufferAttribute } from 'three'
 import { vec, rot } from './topology.js'
 const length = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z)
 function sdf(type, x, y, z) {
@@ -90,12 +90,11 @@ export function surface(objects, res = resolution(objects[0])) {
   for (const key of ['position', 'normal'])
     g.setAttribute(
       key,
-      new Float32BufferAttribute(
-        mc.geometry.attributes[key].array.slice(0, mc._vertexCount * 3),
-        3,
-      ),
+      new BufferAttribute(mc.geometry.attributes[key].array.slice(0, mc._vertexCount * 3), 3),
     )
-  g.setIndex(Array.from(mc.geometry.index.array.subarray(0, count)))
+  // Copy only the live portion of the shared marching-cubes buffers.
+  const Index = mc._vertexCount < 65536 ? Uint16Array : Uint32Array
+  g.setIndex(new BufferAttribute(new Index(mc.geometry.index.array.subarray(0, count)), 1))
   return g.scale(radius, radius, radius).translate(...center.toArray())
 }
 

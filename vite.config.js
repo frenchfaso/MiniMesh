@@ -6,6 +6,7 @@ const files = {
   'minimesh.md': ['docs/minimesh.md', 'text/markdown'],
   'LICENSE.txt': ['LICENSE', 'text/plain'],
   'THREE-LICENSE.txt': ['node_modules/three/LICENSE', 'text/plain'],
+  'GAMEPAD-LICENSES.txt': ['docs/gamepad-licenses.txt', 'text/plain'],
 }
 
 export default defineConfig({

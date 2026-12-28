@@ -1,3 +1,4 @@
+import { stations } from '../animation/gym.js'
 import { animationGroups, playbackOps, playbackCommands, isMotion } from '../animation/schema.js'
 // Tuple signatures power both validation and compact, on-demand agent help.
 // Each trailing argument marked with ? is optional.
@@ -31,6 +32,15 @@ const groups = {
   textures: [
     'map target imageOrNull projection? repeat? offset? degrees?',
     'uv target projection repeat? offset? degrees?',
+  ],
+  scenes: [
+    'scene name',
+    'instance scene id P? parent?',
+    'node id parent? P?',
+    'add id component options?',
+    'on id event action',
+    'remove id component?',
+    'unload scene',
   ],
   ...animationGroups,
   playback: playbackCommands,
@@ -70,12 +80,16 @@ const commandHelp = [
   'shape = ' + shapes.join(' | '),
   ...Object.entries(groups).map(([topic, entries]) => topic + '\n' + entries.join('\n')),
   'Send standalone and playback tuples individually to mm_view. Use explicit IDs in motion commands. Run undo or redo alone via mm_exec. Frame must be last.',
+  'controller gym accepts true, false or a station (' +
+    Object.keys(stations).join(', ') +
+    '). See help controller.',
 ].join('\n\n')
 
 export function commandError(index, tuple, reason) {
   const op = tuple[0]
   const spec = specs.get(op)
-  const hint = spec ? spec.signature + ' (help: ' + spec.topic + ')' : 'help: commands'
+  const topic = op === 'controller' ? op : spec?.topic
+  const hint = spec ? spec.signature + ' (help: ' + topic + ')' : 'help: commands'
   return Error('#' + (index + 1) + ' ' + op + ' — ' + reason + '. ' + hint)
 }
 
@@ -130,7 +144,24 @@ export function createHelp(guide) {
     if (!sections.has(topic)) throw Error('Unknown help topic. Choose ' + topics.join(', '))
     return sections.get(topic)
   }
-  return { topics, read }
+  function start(status, items, clips) {
+    const result = { ...status, guide: read() }
+    // Keep discovery bounded even for scenes with long part or clip names.
+    if (items.length) {
+      const parts = {}
+      for (const { id, mode, shape } of items) {
+        const key = mode + '.' + shape
+        parts[key] = parts[key] ? parts[key] + ' ' + id : id
+      }
+      result.parts = JSON.stringify(parts).length <= 1000 ? parts : 'Use list'
+    }
+    if (clips?.size) {
+      const names = [...clips.keys()]
+      result.clipNames = JSON.stringify(names).length <= 300 ? names : 'Use animation'
+    }
+    return result
+  }
+  return { topics, read, start }
 }
 
 // Resolve a leading shorthand before flattening successive passes into a recipe.

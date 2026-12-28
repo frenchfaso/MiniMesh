@@ -11,12 +11,18 @@ for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
   assert.ok(path.startsWith('./') && !path.includes('..'), 'Expected a relative asset: ' + path)
   assert.ok(read(path).length, 'Empty asset: ' + path)
 }
-for (const file of ['LICENSE.txt', 'THREE-LICENSE.txt', 'minimesh.md']) assert.ok(read(file).length)
+for (const file of ['LICENSE.txt', 'THREE-LICENSE.txt', 'GAMEPAD-LICENSES.txt', 'minimesh.md'])
+  assert.ok(read(file).length)
 assert.equal(
   read('minimesh.md'),
   readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8'),
 )
 const scripts = readdirSync(new URL('assets/', root)).filter((name) => name.endsWith('.js'))
+const catalog = scripts.find((name) => name.startsWith('pad-profiles-'))
+assert.ok(
+  catalog && read('assets/' + catalog).includes('webl2dc8310b'),
+  'Expected lazy gamepad catalog',
+)
 const code = scripts.map((name) => read('assets/' + name)).join('\n')
 for (const tool of ['mm_query', 'mm_exec', 'mm_view', 'mm_export']) assert.ok(code.includes(tool))
 assert.doesNotMatch(code, /mm:command|mm:ready|\.minimesh\.sock/)

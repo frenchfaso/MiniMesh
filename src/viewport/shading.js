@@ -4,6 +4,7 @@ import * as T from 'three/webgpu'
 // buffers nor the preview materials belong to the editable or exported scene.
 const boundaries = new WeakMap()
 const wires = new WeakMap()
+const staticEdges = new WeakMap()
 export function registerPolygons(geometry, faces) {
   boundaries.set(geometry, { faces, position: geometry.attributes.position })
 }
@@ -34,7 +35,7 @@ function wireGeometry(geometry) {
 
 function wire(obj, material) {
   const g = obj.geometry
-  let lines = wires.get(g)
+  let lines = wires.get(obj)
   if (!lines) {
     let edges
     if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
@@ -55,11 +56,19 @@ function wire(obj, material) {
           }
         }
       edges.setIndex(indices)
-    } else edges = wireGeometry(g)
+      g.addEventListener('dispose', () => edges.dispose())
+    } else {
+      // Instances share the edge buffer but each needs its own world matrix.
+      edges = staticEdges.get(g)
+      if (!edges) {
+        edges = wireGeometry(g)
+        staticEdges.set(g, edges)
+        g.addEventListener('dispose', () => edges.dispose())
+      }
+    }
     lines = new T.LineSegments(edges, material)
     lines.matrixAutoUpdate = false
-    wires.set(g, lines)
-    g.addEventListener('dispose', () => lines.geometry.dispose())
+    wires.set(obj, lines)
   }
   if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
     const attr = lines.geometry.attributes.position,
@@ -135,7 +144,7 @@ export function drawView(renderer, scene, world, v) {
     v.xray.opacity = opacity
   }
   const meshes = []
-  world.traverse((o) => {
+  world.traverseVisible((o) => {
     if (o.isMesh) meshes.push(o)
   })
   const originals = meshes.map((obj) => obj.material)

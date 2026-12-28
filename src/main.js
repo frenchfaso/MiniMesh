@@ -1,8 +1,9 @@
 import { playbackOps } from './animation/schema.js'
+import { inspectGamepads } from './viewport/gamepads.js'
 import { inspectMotion } from './animation/inspect.js'
 import { exportScene } from './animation/bake.js'
 import { createHistory } from './model/history.js'
-import { checkBatch, createHelp, isDisplay, appendRecipe } from './api/commands.js'
+import { checkBatch, createHelp, isDisplay } from './api/commands.js'
 import { registerWebMCP } from './api/webmcp.js'
 import guide from '../docs/minimesh.md?raw'
 import {
@@ -19,14 +20,18 @@ import {
   world,
 } from './viewport/views.js'
 import { describeMaterials, texturePaths } from './model/materials.js'
-import { prepareImages, queryStats, rebuild } from './viewport/objects.js'
-import { apply, inspect } from './model/model.js'
+import { prepareImages, queryStats, rebuild, graphQuery } from './viewport/objects.js'
+import { catalog } from './scene/nodes.js'
+import { editProject } from './scene/project.js'
+import { inspect } from './model/model.js'
 
 const help = createHelp(guide)
 let webmcp = null
 const history = createHistory(rebuild)
 
 async function exportModel(binaryFormat) {
+  if (history.state.nodes?.size)
+    throw Error('Export a model scene as glTF or save the complete project as recipe')
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
   const buf = await exportScene(
     new GLTFExporter(),
@@ -45,10 +50,13 @@ async function exportModel(binaryFormat) {
 
 function command(msg, assets) {
   const { state } = history
+  if (msg === 'nodes') return catalog()
+  if (msg === 'tree') return graphQuery(msg)
   if (msg === 'playback') return playback.info()
+  if (msg === 'gamepads') return inspectGamepads()
   if (msg === 'animation' || msg === 'rig') return inspectMotion(playback.animation, msg)
   if (msg === 'help') return help.read()
-  if (msg === 'start') return { ...command('status'), guide: help.read() }
+  if (msg === 'start') return help.start(command('status'), state.items, playback.animation?.clips)
   if (msg === 'refs') return structuredClone(refState())
   if (msg === 'materials') return describeMaterials(state.items, state.palette)
   if (msg === 'list') return inspect(state.items)
@@ -59,9 +67,8 @@ function command(msg, assets) {
       ...history.stats(),
       ...history.counts(),
       webmcp: webmcp?.api ?? null,
-      ...(playback.animation
-        ? { clips: playback.animation.clips.size, playback: playback.info() }
-        : {}),
+      ...(playback.animation && { clips: playback.animation.clips.size }),
+      ...((playback.animation || state.nodes?.size) && { playback: playback.info() }),
     }
   if (msg === 'recipe') return [['clear'], ...structuredClone(state.recipe)]
   if (msg === 'glb' || msg === 'gltf') return exportModel(msg === 'glb')
@@ -89,6 +96,8 @@ function command(msg, assets) {
     checkBatch([msg], true)
     return playback.command(msg)
   }
+  if (op === 'nodes') return catalog(args[0])
+  if (op === 'tree' || op === 'components') return graphQuery(op, args[0])
   if (op === 'help') return help.read(args[0])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
   if (op === 'stats') return queryStats(state.items, args[0] ?? undefined, args[1])
@@ -129,16 +138,10 @@ function command(msg, assets) {
   if (assets?.length)
     for (const c of edits)
       texturePaths(c, (path) => assets.find((a) => a.name === path)?.data ?? path)
-  const pending = edits.length
-    ? apply(state.items, edits, state.palette, editIndices, state.motion)
-    : null
-  const images = pending && prepareImages(pending.items, pending.palette, state.images)
+  const pending = edits.length ? editProject(state, edits, editIndices) : null
+  const images = pending && prepareImages(pending, state.images)
   function commit(loaded, show) {
-    if (pending) {
-      const { items, palette } = pending
-      const recipe = appendRecipe(state, edits)
-      history.commit({ items, palette, images: loaded, recipe, motion: pending.motion })
-    }
+    if (pending) history.commit({ ...pending, images: loaded })
     show?.()
     if (fit) frame(margin)
     return history.stats()
@@ -179,17 +182,7 @@ async function boot() {
     return job
   }
   window.mm = dispatch
-  webmcp = await registerWebMCP(async (msg) => {
-    const result = await dispatch(msg)
-    if (
-      (Array.isArray(msg) && !['get', 'stats', 'materials'].includes(msg[0])) ||
-      msg === 'reset' ||
-      msg === 'undo' ||
-      msg === 'redo'
-    )
-      await painted()
-    return result
-  }, guide)
+  webmcp = await registerWebMCP(dispatch, guide, window, painted)
   const hot = import.meta.hot
   if (!hot) return
   const id = crypto.randomUUID().slice(0, 6)

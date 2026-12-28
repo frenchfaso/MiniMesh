@@ -3,7 +3,7 @@ import { commandError } from '../api/commands.js'
 import { Rig, position, vec } from './rig.js'
 import { chain, constrain, solve, place } from './solve.js'
 import { driver, poseMap, poseKeys, flipPose } from './curves.js'
-import { remap } from './retarget.js'
+import { mappedName, remap } from './retarget.js'
 import { check, finite, triple, identifier, record, rad, xyz } from './schema.js'
 
 function at(entry, fn) {
@@ -176,6 +176,8 @@ function walk(rig, clip, prefix, stride, cycles = 1) {
   // Swing legs forward (+Z), flexing only the airborne knee. Counter-rotate
   // the ankle and lower the pelvis at double support to keep the feet level.
   clip.walkSpeed = (2 * stride * cycles) / clip.duration
+  clip.walkCycles = cycles
+  clip.walkLegs = []
   const steps = cycles * 24
   const pelvis = []
   for (const side of ['_L', '_R']) {
@@ -184,6 +186,8 @@ function walk(rig, clip, prefix, stride, cycles = 1) {
       foot = prefix + 'foot' + side
     const l = position(rig.get(leg)).distanceTo(position(rig.get(foot)))
     const amplitude = Math.min(60, Math.atan2(stride * 0.5, l) / rad)
+    const outward = amplitude * rad * (side === '_L' ? 1 : -1)
+    clip.walkLegs.push([rig.get(leg), rig.get(knee), rig.get(foot), outward])
     const hipKeys = [],
       kneeKeys = [],
       footKeys = []
@@ -261,6 +265,17 @@ export class Animation {
             )
             current = makeClip(a, source.duration, source.repeat)
             for (const cmd of remap(source.rows, b, c)) configure(rig, current, cmd)
+            if (source.walkLegs) {
+              current.walkSpeed = source.walkSpeed * (c ?? 1)
+              current.walkCycles = source.walkCycles
+              const joint = (node) => rig.get(mappedName(node.name, b))
+              current.walkLegs = source.walkLegs.map(([hip, knee, foot, swing]) => [
+                joint(hip),
+                joint(knee),
+                joint(foot),
+                swing,
+              ])
+            }
             this.clips.set(a, current)
           } else if (op === 'mix') {
             const first = this.clip(a),
@@ -313,7 +328,17 @@ export class Animation {
     blend(this.rest, 1)
     this.rig.root.updateMatrixWorld(true)
   }
-  capture() {
+  capture(reuse) {
+    if (reuse) {
+      for (const [node, p, q, scale] of reuse.transforms) {
+        p.copy(node.position)
+        q.copy(node.quaternion)
+        scale.copy(node.scale)
+      }
+      for (const [weights, values] of reuse.morphs)
+        for (let i = 0; i < weights.length; i++) values[i] = weights[i]
+      return reuse
+    }
     return take(this.rig)
   }
   restore(snapshot, weight = 1) {
@@ -322,26 +347,44 @@ export class Animation {
   }
   // Evaluation never integrates previous frames. A seek, a bake and a diagnostic
   // at the same time therefore use the same local transforms.
-  sample(name, time) {
+  sample(name, time, lateral = 0) {
     const clip = this.clip(name)
     check(finite(time) && time >= 0 && time <= clip.duration, 'Time outside clip')
     const info = { limits: new Set(), unreachable: new Set() }
-    this.evaluate(clip, time, info)
+    this.evaluate(clip, time, info, lateral)
     this.rig.root.updateMatrixWorld(true)
     return info
   }
-  evaluate(clip, t, info) {
+  evaluate(clip, t, info, lateral = 0) {
     const rig = this.rig,
       point = (v) => (typeof v === 'string' ? position(rig.get(v)) : vec(v))
-    this.reset()
     if (clip.mix) {
       const { first, second, weight } = clip.mix
       this.evaluate(first, first.duration * (t / clip.duration), info)
-      const pose = take(rig)
+      clip.scratch = this.capture(clip.scratch)
       this.evaluate(second, second.duration * (t / clip.duration), info)
-      blend(pose, 1 - weight)
+      blend(clip.scratch, 1 - weight)
+    } else {
+      // Constraints read through getWorldPosition. Publish world matrices once
+      // at the end of sample, after drivers and both IK layers have run.
+      blend(this.rest, 1)
     }
     for (const apply of clip.drivers.values()) apply(t)
+    // Redirect only the procedural swing before IK. Keep knee flexion and
+    // counter-rotate the ankle so planted feet stay flat during side steps.
+    if (lateral && clip.walkLegs) {
+      const scale = 1 - Math.abs(lateral) * 0.5
+      const forward = scale * Math.sqrt(Math.max(0, 1 - lateral * lateral))
+      for (const [leg, knee, foot, outward] of clip.walkLegs) {
+        const swing = leg.rotation.x + knee.rotation.x * 0.55
+        leg.rotation.x += swing * (forward - 1)
+        foot.rotation.x -= swing * (forward - 1)
+        // Bias the shortened step outward to keep the feet from crossing.
+        const side = (swing * lateral + outward * Math.abs(lateral)) * scale
+        leg.rotation.z += side
+        foot.rotation.z -= side
+      }
+    }
     const layers = clip.mix ? [clip] : [this.globals, clip]
     for (const layer of layers) {
       for (const { row } of layer.rules)

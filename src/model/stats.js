@@ -2,8 +2,10 @@ import { resolution } from './field.js'
 import { Box3 } from 'three'
 import { edges } from './topology.js'
 
+const edgeCounts = new WeakMap()
+
 // Count actual render buffers once per output, even when many fields share one surface.
-export function geometryStats(items, cache, id, top) {
+export function geometryStats(items, cache, id, top, instances = []) {
   if (id !== undefined && (typeof id !== 'string' || !id)) throw Error('Expected object id')
   if (top !== undefined && (!Number.isInteger(top) || top < 1 || top > 256 || id !== undefined))
     throw Error('Use top 1–256 for scene stats only')
@@ -12,7 +14,7 @@ export function geometryStats(items, cache, id, top) {
   if (id !== undefined && !selected) throw Error('Unknown id ' + id)
   const bounds = new Box3()
   const cage = { vertices: 0, edges: 0, faces: 0 }
-  const groups = new Map()
+  let groupCount = 0
   const rows = []
   let meshes = 0,
     fields = 0,
@@ -20,7 +22,7 @@ export function geometryStats(items, cache, id, top) {
     vertices = 0,
     triangles = 0
 
-  function count(key, info) {
+  function count(cache, path, key, info) {
     const { obj } = cache.get(key)
     const v = obj?.geometry.attributes.position.count ?? 0
     const tri = obj ? (obj.geometry.index?.count ?? v) / 3 : 0
@@ -30,29 +32,33 @@ export function geometryStats(items, cache, id, top) {
     }
     vertices += v
     triangles += tri
-    if (top && obj) rows.push({ ...info, vertices: v, triangles: tri })
+    if (top && obj) rows.push({ ...(path && { path }), ...info, vertices: v, triangles: tri })
   }
 
-  for (const o of items) {
-    if (o.mode === 'mesh') {
-      if (selected && o !== selected) continue
-      meshes++
-      cage.vertices += o.vertices.length
-      cage.edges += edges(o).length
-      cage.faces += o.faces.length
-      count('m:' + o.id, { id: o.id, sub: o.sub })
-    } else {
-      if (selected && (selected.mode !== 'meta' || o.group !== selected.group)) continue
-      fields++
-      groups.set(o.group, (groups.get(o.group) ?? 0) + 1)
+  function model({ items, cache, path }) {
+    const groups = new Map()
+    for (const o of items) {
+      if (o.mode === 'mesh') {
+        if (selected && o !== selected) continue
+        meshes++
+        cage.vertices += o.vertices.length
+        if (!edgeCounts.has(o.faces)) edgeCounts.set(o.faces, edges(o).length)
+        cage.edges += edgeCounts.get(o.faces)
+        cage.faces += o.faces.length
+        count(cache, path, 'm:' + o.id, { id: o.id, sub: o.sub })
+      } else {
+        if (selected && (selected.mode !== 'meta' || o.group !== selected.group)) continue
+        fields++
+        if (!groups.has(o.group))
+          groups.set(o.group, { group: o.group, fields: 0, resolution: resolution(o) })
+        groups.get(o.group).fields++
+      }
     }
+    groupCount += groups.size
+    for (const [group, info] of groups) count(cache, path, 'g:' + group, info)
   }
-  for (const [group, size] of groups)
-    count('g:' + group, {
-      group,
-      fields: size,
-      resolution: resolution(items.find((o) => o.mode === 'meta' && o.group === group)),
-    })
+  model({ items, cache })
+  if (!selected) for (const instance of instances) model(instance)
 
   const xyz = (v) => v.toArray().map((x) => +x.toFixed(5))
   const result = {
@@ -64,5 +70,5 @@ export function geometryStats(items, cache, id, top) {
   if (selected)
     return { id, group: selected.group, fields, resolution: resolution(selected), ...result }
   if (top) result.top = rows.sort((a, b) => b.triangles - a.triangles).slice(0, top)
-  return { n: items.length, meshes, fields, groups: groups.size, surfaces, cage, ...result }
+  return { n: meshes + fields, meshes, fields, groups: groupCount, surfaces, cage, ...result }
 }

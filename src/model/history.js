@@ -6,7 +6,10 @@ export function createHistory(rebuild) {
   const states = [{ items: [], recipe: [], palette: new Map(), images: new Map() }]
   let cursor = 0
   let tri = 0
-  const stats = () => ({ n: states[cursor].items.length, tri })
+  const stats = () => {
+    const { items, active, nodes } = states[cursor]
+    return { n: items.length, tri, ...(active && { scene: active, nodes: nodes.size }) }
+  }
   const counts = () => ({ undo: cursor, redo: states.length - 1 - cursor })
 
   function commit(state) {

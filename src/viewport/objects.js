@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu'
+import { instantiate } from '../scene/runtime.js'
+import { bindings } from '../animation/controller.js'
 import { Animation } from '../animation/animation.js'
 import { world, invalidate, studioMap, playback } from './views.js'
 import { subdivide, triangles, vec, rot } from '../model/topology.js'
@@ -23,10 +25,12 @@ function polygon(o) {
 }
 
 // Keep decoded images in the undo state. A failed bitmap never changes the scene.
-export function prepareImages(items, palette, previous) {
+export function prepareImages(state, previous) {
   const paths = new Set()
-  for (const m of palette.values()) for (const k of maps) if (m[k]) paths.add(m[k])
-  for (const o of items) if (o.map) paths.add(o.map)
+  for (const { items, palette } of state.active ? state.scenes.values() : [state]) {
+    for (const m of palette.values()) for (const k of maps) if (m[k]) paths.add(m[k])
+    for (const o of items) if (o.map) paths.add(o.map)
+  }
   const images = new Map(),
     pending = []
   for (const path of paths) {
@@ -36,31 +40,27 @@ export function prepareImages(items, palette, previous) {
   return pending.length ? Promise.all(pending).then(() => images) : images
 }
 
-let cache = new Map(),
-  finishes = new Map(),
-  textures = new Map()
+let current, graph
+export function graphQuery(op, id) {
+  if (!graph && op === 'tree' && !id) return { scenes: [], nodes: [] }
+  if (!graph) throw Error('Name a scene first')
+  return graph[op](id)
+}
 export function queryStats(items, id, top) {
-  if (!playback.animation) return geometryStats(items, cache, id, top)
-  const meshes = playback.animation.rig.meshes
-  const posed = new Map(
-    [...cache].map(([key, { obj }]) => [
-      key,
-      { obj: obj && meshes.get((key.startsWith('g:') ? '@' : '') + obj.name) },
-    ]),
-  )
-  return geometryStats(items, posed, id, top)
+  return geometryStats(items, current?.mounted ?? new Map(), id, top, current?.instances)
 }
 
 function disposeUnused(old, live) {
   for (const [key, entry] of old)
-    if (live.get(key)?.obj !== entry.obj) entry.obj?.geometry.dispose()
+    if (live.get(key)?.obj?.geometry !== entry.obj?.geometry) entry.obj?.geometry.dispose()
 }
 
 function disposeResources(old, live) {
   for (const [key, value] of old) if (live.get(key) !== value) value.dispose()
 }
 
-export function rebuild({ items, palette, images, motion }) {
+function compileModel({ items, palette, motion }, images, previous) {
+  const { cache = new Map(), finishes = new Map(), textures = new Map() } = previous ?? {}
   let animation = null
   const next = new Map(),
     groups = new Map(),
@@ -121,21 +121,22 @@ export function rebuild({ items, palette, images, motion }) {
     if (o.map) spec.map = o.map
     const mapped = maps.some((k) => spec[k])
     const material = finish(o, spec)
-    // Material-only changes keep the same evaluated, potentially expensive geometry.
-    const signature = JSON.stringify([
-      nodes.map(({ mat, map, uv, ...shape }) => shape),
-      mapped ? (o.uv ?? ['box']) : null,
-    ])
+    // Polygon transforms are independent of the evaluated cage and UVs.
+    // Stage a fresh object so a rejected edit cannot change the live transform.
     const prev = cache.get(key)
-    if (prev?.signature === signature) {
-      next.set(key, { signature, obj: prev.obj, material })
-      return
-    }
-    const geometry = mesh ? polygon(o) : surface(nodes)
+    const projection = mapped ? (o.uv ?? ['box']) : null
+    const signature = JSON.stringify([
+      mesh ? o.sub : nodes.map(({ mat, map, uv, ...field }) => field),
+      projection,
+    ])
+    const reusable =
+      prev?.signature === signature &&
+      (!mesh || (prev.vertices === o.vertices && prev.faces === o.faces))
+    const geometry = reusable ? prev.obj?.geometry : mesh ? polygon(o) : surface(nodes)
     const obj = geometry ? new T.Mesh(geometry, material) : null
-    next.set(key, { signature, obj, material })
+    next.set(key, { signature, obj, vertices: o.vertices, faces: o.faces })
     if (!obj) return
-    if (mapped) projectUV(geometry, o.uv)
+    if (mapped && !reusable) projectUV(geometry, o.uv)
     obj.name = mesh ? o.id : o.group
     if (mesh) {
       obj.position.copy(vec(o.p))
@@ -155,12 +156,8 @@ export function rebuild({ items, palette, images, motion }) {
     if (motion?.length) {
       // Assemble against staged objects. Invalid rig instructions leave the live scene intact.
       const sources = new Map()
-      for (const [key, { obj, material }] of next) {
-        if (!obj) continue
-        const mesh = obj.clone()
-        mesh.material = material
-        sources.set(key.startsWith('g:') ? '@' + obj.name : obj.name, mesh)
-      }
+      for (const [key, { obj }] of next)
+        if (obj) sources.set(key.startsWith('g:') ? '@' + obj.name : obj.name, obj)
       animation = new Animation(sources, motion)
     }
   } catch (err) {
@@ -169,23 +166,95 @@ export function rebuild({ items, palette, images, motion }) {
     disposeResources(nextTextures, textures)
     throw err
   }
-  world.clear()
-  playback.install(animation)
-  if (animation) world.add(animation.rig.root)
-  disposeUnused(cache, next)
-  disposeResources(finishes, nextFinishes)
-  disposeResources(textures, nextTextures)
-  cache = next
-  finishes = nextFinishes
-  textures = nextTextures
+
   let triangles = 0
-  for (const { obj, material } of cache.values())
-    if (obj) {
-      obj.material = material
-      if (!animation) world.add(obj)
-      triangles += obj.geometry.index.count / 3
+  for (const { obj } of next.values()) if (obj) triangles += obj.geometry.index.count / 3
+  return {
+    animation,
+    cache: next,
+    finishes: nextFinishes,
+    textures: nextTextures,
+    triangles,
+    mount(parent, copy, mounted) {
+      if (animation) {
+        const a = copy ? new Animation(animation.rig.source, motion) : animation
+        parent.add(a.rig.root)
+        for (const [key, { obj }] of next)
+          mounted.set(key, {
+            obj: obj && a.rig.meshes.get((key.startsWith('g:') ? '@' : '') + obj.name),
+          })
+        return a
+      }
+      for (const [key, { obj }] of next) {
+        const mesh = copy ? obj?.clone() : obj
+        if (mesh) parent.add(mesh)
+        mounted.set(key, { obj: mesh })
+      }
+    },
+    dispose(keep) {
+      animation?.rig.dispose()
+      disposeUnused(next, keep?.cache ?? new Map())
+      disposeResources(nextFinishes, keep?.finishes ?? new Map())
+      disposeResources(nextTextures, keep?.textures ?? new Map())
+    },
+  }
+}
+
+let release
+export function rebuild(state) {
+  const models = new Map(),
+    copies = []
+  let next,
+    triangles = 0
+  const composed = !!state.nodes?.size
+  const instances = []
+  function mount(def, parent, path) {
+    const copy = models.has(def)
+    if (!copy) models.set(def, compileModel(def, state.images, composed ? null : current))
+    const model = models.get(def)
+    triangles += model.triangles
+    if (!parent) return
+    const mounted = new Map()
+    const a = model.mount(parent, copy, mounted)
+    if (path) instances.push({ path, items: def.items, cache: mounted })
+    else model.mounted = mounted
+    if (copy && a) copies.push(a)
+    return a
+  }
+  function dispose(keep) {
+    for (const a of copies) a.rig.dispose()
+    for (const model of models.values()) model.dispose(keep)
+  }
+  const main = state.active ? state.scenes.get(state.active) : state
+  try {
+    if (composed) {
+      next = instantiate(state, mount)
+      if (next.actor) bindings([...next.actor.animation.clips.keys()], next.config.animator)
+      const bounds = next.body ? new T.Box3().setFromObject(next.body.object, true) : null
+      if (bounds?.isEmpty()) throw Error('Controller needs visible geometry under its motor')
+    } else {
+      mount(main)
+      if (state.active) next = instantiate(state, () => null)
     }
+  } catch (error) {
+    dispose(current)
+    throw error
+  }
+  const model = models.get(main)
+  playback.leave()
+  world.clear()
+  if (composed) world.add(next.root)
+  else {
+    model.mounted = new Map()
+    model.mount(world, false, model.mounted)
+  }
+  model.instances = instances
+  release?.(model)
+  release = dispose
+  graph = next
+  current = model
   world.updateMatrixWorld(true)
+  playback.install(next?.actor?.animation ?? model.animation, composed ? next : null)
   invalidate()
   return triangles
 }

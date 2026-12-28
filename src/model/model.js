@@ -19,23 +19,25 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
   let motion = previousMotion.slice()
   const palette = new Map(materials)
   const commands = Array.isArray(input?.[0]) ? input : [input]
-  const items = structuredClone(state)
+  // History shares immutable cages. Only topology commands need private arrays.
+  // Transforms, materials and UVs replace properties on the staged descriptors.
+  const items = state.map((o) => ({ ...o }))
+  const shared = new Set(items)
+  const byId = new Map(items.map((o) => [o.id, o]))
   let last = items.at(-1)?.id
   const get = (id) => {
-    const obj = items.find((o) => o.id === id)
+    const obj = byId.get(id)
     check(obj, 'Unknown id ' + id)
     return obj
   }
   const insert = (o) => {
     check(
-      o.id !== '.' &&
-        typeof o.id === 'string' &&
-        /^[\w.-]{1,60}$/.test(o.id) &&
-        !items.some((v) => v.id === o.id),
+      o.id !== '.' && typeof o.id === 'string' && /^[\w.-]{1,60}$/.test(o.id) && !byId.has(o.id),
       'Invalid or duplicate id ' + o.id,
     )
     check(items.length < 256, 'Scene limit: 256 objects')
     inheritSurface(o, items)
+    byId.set(o.id, o)
     items.push(o)
     last = o.id
     return o
@@ -47,6 +49,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
         id = name === '.' ? last : name
       if (op === 'clear') {
         items.length = 0
+        byId.clear()
         palette.clear()
         motion = []
         last = undefined
@@ -80,7 +83,10 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
           }
         } else {
           const frozen = freezeGroup(fields, a ?? name)
-          for (const field of fields) items.splice(items.indexOf(field), 1)
+          for (const field of fields) {
+            byId.delete(field.id)
+            items.splice(items.indexOf(field), 1)
+          }
           insert(frozen)
         }
         continue
@@ -116,6 +122,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
         const o = get(id)
         last = id
         if (op === 'del') {
+          byId.delete(id)
           items.splice(items.indexOf(o), 1)
           last = items.at(-1)?.id
         } else if (op === 'copy') insert({ ...structuredClone(o), id: a, p: add(o.p, b ?? zero) })
@@ -164,6 +171,11 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
           }
         } else {
           check(o.mode === 'mesh', 'Requires a polygon mesh. Create one with ["mesh",id,shape]')
+          if (op !== 'sub' && shared.delete(o)) {
+            // edit, ex and bev append rows or replace them, never mutate an existing row.
+            o.vertices = o.vertices.slice()
+            o.faces = o.faces.slice()
+          }
           const ids = (x) => (Number.isInteger(x) ? [x] : x)
           if (op === 'sub') {
             check(Number.isInteger(a) && a >= 0 && a <= 3, 'Levels: 0–3')
@@ -211,12 +223,12 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
       throw commandError(indices?.[index] ?? index, c ?? [], err.message)
     }
   }
-  return { items: structuredClone(items), last, palette, motion }
+  return { items, last, palette, motion }
 }
 export function inspect(items, id, kind, ids) {
   if (!id) return items.map((o) => [o.id, o.mode, o.shape])
   const o = items.find((o) => o.id === id)
-  if (!o) throw Error('Unknown id')
+  if (!o) throw Error('Unknown id ' + id)
   const { faces, vertices, ...info } = o
   if (info.mode === 'meta') info.resolution = resolution(o)
   if (info.map?.startsWith('data:')) info.map = 'embedded'

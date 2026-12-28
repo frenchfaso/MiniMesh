@@ -69,6 +69,8 @@ function guide(v) {
     ctx.stroke()
   }
   if (grid) {
+    const dir = isP && camera.getWorldDirection(new T.Vector3())
+    const limit = isP && camera.position.dot(dir) + 0.05
     const n = Math.ceil(Math.max(w, h) / 24) * 2
     for (const axis of flat) {
       const other = flat.find((i) => i !== axis)
@@ -79,8 +81,6 @@ function guide(v) {
         a.setComponent(axis, center[axis] - n * step)
         b.setComponent(axis, center[axis] + n * step)
         if (isP) {
-          const dir = camera.getWorldDirection(new T.Vector3()),
-            limit = camera.position.dot(dir) + 0.05
           const da = a.dot(dir),
             db = b.dot(dir)
           if (Math.max(da, db) <= limit) continue

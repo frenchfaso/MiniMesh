@@ -108,3 +108,23 @@ for (const [i, match] of [
     if (meta.length) assert.ok(surface(meta).index.count)
   })
 }
+
+test('edits share unchanged cages while isolating topology and failed batches from history', () => {
+  const original = apply([], [cube, ['copy', 'm', 'other']]).items
+  const saved = structuredClone(original)
+  const moved = apply(original, ['move', 'm', [1, 0, 0]]).items
+  assert.equal(original[0].vertices, moved[0].vertices)
+  for (const op of [
+    ['ex', 'm', 0, 1],
+    ['bev', 'm', 0.15],
+    ['edit', 'm', 'vertex', 1, [0, 1, 0]],
+  ]) {
+    const edited = apply(moved, op).items
+    assert.notEqual(edited[0].vertices, moved[0].vertices)
+    assert.equal(edited[1].faces, moved[1].faces)
+    assert.throws(() => apply(moved, [op, ['move', 'missing', [0, 0, 0]]]), /Unknown id/)
+    assert.deepEqual(original, saved)
+  }
+  const replaced = apply(moved, [['del', 'm'], ['mesh', 'm', 'torus'], ['clear'], cube]).items
+  assert.deepEqual(replaced, [saved[0]])
+})

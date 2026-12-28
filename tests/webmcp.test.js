@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createHelp } from '../src/api/commands.js'
 import { apply, inspect } from '../src/model/model.js'
 import { registerWebMCP, toolsFor } from '../src/api/webmcp.js'
 
@@ -8,6 +9,13 @@ const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf
 function tools(run = assert.fail, save = assert.fail) {
   return Object.fromEntries(toolsFor(run, guide, save).map((t) => [t.name, t]))
 }
+
+test('gamepad diagnostics use the read-only dispatcher without a scene', async () => {
+  const { mm_query: q } = tools((msg) => msg)
+  assert.ok(q.inputSchema.properties.op.enum.includes('gamepads'))
+  assert.equal(await q.execute({ op: 'gamepads' }), 'gamepads')
+  assert.match(await q.execute({ op: 'help', topic: 'playback' }), /gamepads/)
+})
 
 test('help topics match the agent guide and return just the requested section', async () => {
   const { mm_query: q } = tools()
@@ -40,6 +48,9 @@ test('help topics match the agent guide and return just the requested section', 
     'retarget',
     'diagnostics',
     'playback',
+    'scenes',
+    'nodes',
+    'controller',
     'examples',
     'export',
     'fallback',
@@ -200,21 +211,38 @@ test('discovery via ModelContext, ToolManager or no browser integration', async 
   }
 })
 
-test('start reads status once and maps the command vocabulary to usable topics', async () => {
+test('start reads a scene snapshot once and maps the command vocabulary to usable topics', async () => {
   const calls = []
   const { mm_query: q, mm_export: x } = tools((op) => {
     calls.push(op)
-    return { n: 2, tri: 24, undo: 3, redo: 1 }
+    return createHelp(guide).start(
+      { n: 2, tri: 24, undo: 3, redo: 1 },
+      apply(
+        [],
+        [
+          ['mesh', 'head', 'box'],
+          ['mesh', 'base', 'box'],
+        ],
+      ).items,
+      new Map([['Idle', {}]]),
+    )
   })
   const start = await q.execute({ op: 'start' })
-  assert.deepEqual(calls, ['status'])
+  assert.deepEqual(calls, ['start'])
+  assert.deepEqual(start.parts, { 'mesh.box': 'head base' })
+  assert.deepEqual(start.clipNames, ['Idle'])
+  const focused = await q.execute({ op: 'start', topic: 'mesh' })
+  assert.deepEqual(focused, { ...start, guide: await q.execute({ op: 'help', topic: 'mesh' }) })
   assert.equal(start.undo, 3)
   assert.equal(start.guide, await q.execute({ op: 'help' }))
   assert.ok(start.guide.length < 1900)
   const map = start.guide.split('**First pass**')[0]
   const topics = q.inputSchema.properties.topic.enum
-  for (const [, topic] of map.matchAll(/^\| (\w+) \|/gm)) {
-    if (topic !== 'Topic') assert.ok(topics.includes(topic), topic)
+  const rows = map.match(/```text\n([\s\S]+?)\n```/)[1].split('\n')
+  assert.ok(rows.length >= 20)
+  for (const row of rows) {
+    const topic = row.split(' ')[0]
+    assert.ok(topics.includes(topic), topic)
   }
   const commands = await q.execute({ op: 'help', topic: 'commands' })
   const operations = commands
@@ -276,4 +304,73 @@ test('a partially registered API rolls back before trying the next registry', as
   assert.equal(result.api, 'navigator.modelContext')
   assert.deepEqual([...live.keys()], result.tools)
   assert.equal(live.size, 4)
+})
+
+test('start keeps empty and very large inventories compact', () => {
+  const help = createHelp(guide)
+  assert.deepEqual(help.start({ n: 0 }, []), { n: 0, guide: help.read() })
+  const items = Array.from({ length: 256 }, (_, i) => ({
+    id: 'panel_' + i,
+    mode: 'mesh',
+    shape: 'box',
+  }))
+  const result = help.start({ n: 256 }, items, new Map(items.map((item) => [item.id, {}])))
+  assert.equal(result.parts, 'Use list')
+  assert.equal(result.clipNames, 'Use animation')
+})
+
+test('batch reads preserve order, identify errors and cannot run edits or nested batches', async () => {
+  const seen = []
+  const { mm_query: q } = tools((cmd) => {
+    seen.push(cmd)
+    if (cmd[0] === 'get') throw Error('Unknown id ' + cmd[1])
+    return cmd
+  })
+  const batch = (queries) => q.execute({ op: 'batch', queries })
+  assert.deepEqual(
+    await batch([{ op: 'stats', top: 3 }, { op: 'help', topic: 'mesh' }, { op: 'playback' }]),
+    [['stats', undefined, 3], await q.execute({ op: 'help', topic: 'mesh' }), 'playback'],
+  )
+  await assert.rejects(batch([{ op: 'get', id: 'lost' }]), /#1 Unknown id lost/)
+  seen.length = 0
+  for (const op of ['undo', 'clear', 'controller', 'batch', 'glb']) {
+    await assert.rejects(batch([{ op: 'help' }, { op }]), /#2 Unknown query/)
+  }
+  for (const queries of [undefined, [], Array(9).fill({ op: 'status' })])
+    await assert.rejects(batch(queries), /1–8/)
+  assert.deepEqual(seen, [])
+})
+
+test('only visual tools wait for a fresh frame, including after a batch read', async () => {
+  const registered = {}
+  const host = {
+    document: {
+      modelContext: {
+        registerTool(t) {
+          registered[t.name] = t
+        },
+      },
+    },
+  }
+  const events = []
+  await registerWebMCP(
+    (msg) => {
+      events.push(msg)
+      return 'ok'
+    },
+    guide,
+    host,
+    () => events.push('paint'),
+  )
+  await registered.mm_query.execute({ op: 'batch', queries: [{ op: 'animation' }, { op: 'rig' }] })
+  await registered.mm_exec.execute({ commands: [['box', 'Body']] })
+  await registered.mm_view.execute({ commands: [['reset']] })
+  assert.deepEqual(
+    events.map((msg) => (Array.isArray(msg) ? msg.flat()[0] : msg)),
+    ['animation', 'rig', 'box', 'paint', 'reset', 'paint'],
+  )
+})
+
+test('components requires a node path and points to tree for discovery', async () => {
+  await assert.rejects(tools().mm_query.execute({ op: 'components' }), /tree/)
 })

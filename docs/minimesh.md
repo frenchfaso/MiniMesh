@@ -2,74 +2,79 @@
 
 ## Start
 
-Discover tools on this tab. `mm_query({"op":"start"})` gives status and this map. If n > 0, list IDs first. Reload clears work. Ask `{"op":"help","topic":"mesh"}` for one topic.
+`mm_query` → `{"op":"start"}` once. For one topic use `{"op":"help","topic":"mesh"}`. See `techniques` for recipes, `commands` for signatures.
 
-| Topic | Operations |
-| --- | --- |
-| basics | mm_query status list get help start |
-| meta | fuse sphere box capsule cylinder cone torus blend res freeze |
-| mesh | mesh ex edit bev sub |
-| transform | set move rotate scale copy mirror array del clear |
-| materials | mat paint materials |
-| textures | map uv |
-| view | mm_view view camera guides reset frame shade overlay ortho pan zoom |
-| refs | ref fitrefs refs |
-| stats | stats |
-| animation | clip keys drop bake unrig |
-| rig | bone parent pivot autorig |
-| poses | pose poses flip |
-| ik | ik pole limit |
-| constraints | lookat follow attach pin distance copyrot |
-| deformation | skin weights morph |
-| motion | sine spin bounce spring path mix walk reach grab |
-| retarget | retarget |
-| diagnostics | fix |
-| playback | play seek pause stop sheet debug controller |
-| export | mm_export recipe glb gltf |
-| recovery | undo redo |
+```text
+basics        status list get help start batch
+meta          sphere box capsule cylinder cone torus blend res freeze
+mesh          mesh ex edit bev sub
+transform     set move rotate scale copy mirror array del clear
+materials     mat paint materials
+textures      map uv
+view          mm_view view camera guides reset frame shade overlay ortho pan zoom
+refs          ref fitrefs refs
+stats         stats
+animation     clip keys drop bake unrig
+rig           bone parent pivot autorig
+poses         pose poses flip
+ik            ik pole limit
+constraints   lookat follow attach pin distance copyrot
+deformation   skin weights morph
+motion        sine spin bounce spring path mix walk reach grab
+retarget      retarget
+diagnostics   fix
+playback      play seek pause stop sheet debug
+scenes        scene instance node add on remove unload tree components
+nodes         nodes thirdPerson firstPerson fly car
+controller    controller gamepads
+export        mm_export recipe glb gltf
+recovery      undo redo
+```
 
-**First pass** · +Y up, +Z front, XYZ degrees. Unit box spans −1 to +1. Unique IDs. "." targets the last part in a batch. Empty scene example for `mm_exec`
+**First pass** · `mm_exec` on an empty scene. Bare shapes fuse. Use mesh for parts. +Y up, +Z front, XYZ degrees, box ±1. "." targets the last part in this batch.
 
 ```json
 {"commands":[["mesh","shell","box",null,[1,0.65,0.5]],["bev",".",0.2],["sub",".",2],["frame"]]}
 ```
 
-Batch one visual pass. Result {n,tri} counts editable items and triangles. Screenshot this tab. Compare perspective, front, top and left. Adjust by ID. Read `techniques` for workflow or `commands` for signatures. Check stats before export. Save recipe for edits and glb for delivery.
+Batch one visual pass. Screenshot this tab, refine by ID. Save recipe before reload.
 
 ## Recovery
 
-- An invalid tuple aborts the batch. `#3` means the third tuple including preview commands. Fix it and resend the complete failed batch. Undo would revert a previous success.
-- A timeout has an unknown outcome. Check `mm_query({"op":"list"})` or `{"op":"get","id":"shell"}` before retrying. Repeating a relative edit can move a part twice.
-- If a successful pass looks wrong, send `mm_exec({"commands":[["undo"]]})` alone. Redo works the same way. History tracks up to 48 model passes per tab. Edits to geometry, materials, UVs and motion share a history. A new successful edit discards redo. Preview changes and rejected batches leave history intact. Reload loses history.
-- Read `undo` and `redo` in start or status before jumping several passes. `{"commands":[["undo",3]]}` goes back three passes in one rebuild. `{"commands":[["redo",3]]}` restores them. A multi-step request exceeding the available count fails without changes. A single step at the limit returns `applied:0`. Results include applied steps, remaining undo/redo counts, n and tri.
-- If an ID is missing, check the tab, spelling and case. Query face IDs again after topology edits. A field cannot be beveled or subdivided. Use a mesh for those operations.
-- If `n` is positive but `tri` is zero, check for a field group with only cuts or a cut that removed the entire surface. If triangles exist, inspect `{"op":"refs"}` for opacity, then frame the model unless matching a calibrated sheet.
-- Avoid requesting the entire recipe for inspection. It can contain embedded bitmaps. Use list, get, stats or materials instead. Replay a recipe in a fresh tab because it begins with clear.
+- Rejected batch → `#3` identifies tuple three. Fix and resend the whole batch. Undo would revert a previous success.
+- Timeout → check status, list or get before retrying relative edits.
+- Bad result → `mm_exec({"commands":[["undo"]]})` alone. Use redo to restore. Optional count, e.g. `["undo",3]`. Check undo/redo counts in status first. Oversized jumps fail intact. A single step at the limit returns applied 0.
+- Each tab keeps 48 model passes including materials and motion. New edits discard redo. Preview and failures preserve history. Reload clears it.
+- Missing ID → check tab and case. Requery face indices after topology edits. Use freeze before editing a field as polygons.
+- n > 0 but tri = 0 → check subtractive fields. Otherwise check refs opacity and frame unless matching a calibrated sheet.
+- Recipe may embed large images and starts with clear. Replay in a fresh tab.
 
 ## Techniques
 
-Choose per part. Fetch only the relevant topic with `mm_query({"op":"help","topic":"profiles"})`, replacing `profiles` as needed. Each of the first five topics includes an `mm_exec` input for an empty scene.
+Choose per part. The first five topics include runnable `mm_exec` examples for an empty scene.
 
 | Goal | Start with | Topic |
 |---|---|---|
-| Robot, articulated toy, T-pose | Separate mesh IDs, joint spheres, mirror finished parts | `robot` |
-| Tapered torso, boot, bottle, cuff | Cylinder, extrude and resize cap at silhouette changes | `profiles` |
-| Soft creature, branching forms, recessed eyes | Overlapping positive fields and small subtractive fields | `organic` |
-| Helmet, casing, vent, panel | Beveled box, separate trim, array for repeats | `hard_surface` |
-| Smooth curves, preserve rims, reduce triangles | Compare Catmull–Clark levels and adjust the cage | `subdivision` |
-| Soft body with rigid accessories | Meta body and independent polygon pieces | `examples` |
-| Character sheet | Align front and side first, check depth from top, lock framing | `refs` |
-| Triangle budget | Rank surfaces, test one lower subdivision level and compare screenshots | `stats` |
-| Paint, metal, glass-like opacity, glowing features | Name a finish, assign it to multiple IDs | `materials` |
-| Printed panels, tiles, wraps and PBR images | Apply a bitmap and choose an automatic projection | `textures` |
-| Doors, props, rotating mechanisms | Set a pivot, then key one local axis | `animation` |
-| Articulated character | Match joints, check bones, key poses | `rig` |
-| Flexible body or expressions | Bind skin or define morph targets | `deformation` |
-| Plant a foot or reach for an object | Use a target and pole | `ik` |
-| In-place walk or idle | Generate the base cycle and add secondary movement | `motion` |
-| Inspect timing and contacts | Compare a motion sheet, then check diagnostics | `playback` |
+| Robot, T-pose | Separate parts, mirror at joints | `robot` |
+| Taper, boot, bottle | Extrude and resize cylinder caps | `profiles` |
+| Creatures, recesses | Fuse and subtract fields | `organic` |
+| Casing, vents | Bevel boxes, array trim | `hard_surface` |
+| Smooth curves, sharp rims | Adjust cage and compare levels | `subdivision` |
+| Soft body, rigid accessories | Mix fields and meshes | `examples` |
+| Character sheet | Align front and side, lock framing | `refs` |
+| Triangle budget | Rank surfaces, test lower sub | `stats` |
+| Metal, glow, opacity | Reuse named finishes | `materials` |
+| Decals, wraps, PBR | Project images | `textures` |
+| Moving props | Set pivot, key local axis | `animation` |
+| Articulated parts | Check bones before posing | `rig` |
+| Skin, expressions | Bind skin or morph | `deformation` |
+| Plant feet, reach | Target and pole | `ik` |
+| Walk, idle | Generate cycle, layer motion | `motion` |
+| Timing, contacts | Sheet then diagnostics | `playback` |
+| Compose levels | Reuse models, attach input, motion and camera | `scenes` |
+| Playtest | In-place clips in gym | `controller` |
 
-Spend commands where the silhouette changes. Block out the largest shapes, check a screenshot, then add joints and details. Fix proportions with `set`, then face or edge selections. Use individual vertex edits only for residual contour errors. Compare front for width, left for depth, top for offsets. Inspect the back with `camera` before export.
+Block out the silhouette. Check width in front, depth from left and offsets from top. Fix proportions with set before editing faces or vertices. Inspect the back with camera before export.
 
 ## Robot
 
@@ -127,17 +132,18 @@ Compare the same beveled cage at levels 0, 1 and 2 from left to right in front v
 
 ## Basics
 
-Use `mm_query` with `{"op":"start"}` once for status and command discovery. Use `{"op":"status"}` for compact counts (`n` items, `tri` triangles), available undo and redo counts, layout, guides, renderer and WebMCP availability. Use `{"op":"help","topic":"mesh"}` to read one section.
+`mm_query` reads this tab. Start includes status and a map. Add topic to replace the map. Parts group IDs by mode.shape. For long inventories use list or animation. Status gives n local items, tri triangles including instances, history counts, layout, renderer and playback.
 
-Use `mm_exec` for all modeling tuples. Ask for the `commands` help topic for every signature. Omit trailing defaults, use null to skip positions. At most 256 items. Unique case-sensitive IDs of 1–60 letters (ASCII), digits, underscores, dots or hyphens. A single dot is reserved. Within a batch "." targets the last touched or created object. P = [x,y,z], S = scalar or triple, R = XYZ Euler degrees. Defaults P,R zero, S one. +Y up, +X right, +Z toward front viewer. Unit box spans −1…1. Cylinder/cone along Y, height 2, radius 1. Capsule radius .58, full height 2.7. Torus around Y, major/minor .72/.28.
-
-Inspect with `mm_query`: `{"op":"list"}` returns IDs. `{"op":"get","id":"m"}` gives a summary. Add `"kind":"face","ids":[0,4]` to select rows. Kinds vertex, edge, face. Omit ids for all rows. Vertex rows give coordinates. Edge and face rows give vertex indices. First column is row ID.
+- `{"op":"batch","queries":[{"op":"stats","top":3},{"op":"get","id":"shell"}]}` returns 1–8 reads in order. No nesting.
+- `{"op":"get","id":"shell","kind":"face","ids":[0,4]}` returns rows starting with row ID, then vertex indices (vertex rows give XYZ). Kinds vertex, edge, face. Omit ids for all rows, omit kind and ids for a summary.
+- `mm_exec` accepts up to 256 scene items. IDs match `[A-Za-z0-9_.-]{1,60}`, case sensitive, unique. "." means last touched part in this batch. Omit trailing defaults, skip slots with null.
+- P position XYZ, S scalar or XYZ scale, R XYZ degrees. Defaults zero except scale 1. +X right, +Y up, +Z front. Box ±1. Cylinder/cone along Y, height 2, radius 1. Capsule radius .58, height 2.7. Torus around Y, radii .72/.28.
 
 ## Stats
 
 Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For detailed counts:
 
-- `{"op":"stats"}` gives scene totals. `n` counts editable items (meshes + fields). `groups` counts field groups. `surfaces` counts rendered meshes including each nonempty group once.
+- `{"op":"stats"}` gives scene totals. `n` counts meshes and fields across all instances. Repeated instances count once per placement. Ranked instance rows include their node path. Open a source scene to inspect a part by ID. `groups` counts field groups. `surfaces` counts rendered meshes including each nonempty group once.
 - `{"op":"stats","id":"Helmet"}` gives one mesh with its current `sub` level. For a field ID the result describes the **entire fused group**, including its field count. Never add results for fields in the same group.
 - `{"op":"stats","top":5}` adds up to five surfaces ranked by triangles. Use either `id` or `top`. Try lowering `sub` on a costly part, compare at target size and undo if the silhouette suffers.
 
@@ -295,15 +301,49 @@ Apply only the correction needed in the selected clip, then rerun the query and 
 
 ## Playback
 
-Send one tuple per `mm_view` call. Preview is transient. Use `mm_query({"op":"playback"})` to read state.
+One tuple per `mm_view` call. Read `mm_query({"op":"playback"})` for state.
 
-- `{"commands":[["sheet","Wave",6,"front"]]}` shows 2–16 synchronized samples in perspective (default), front, top or left. Screenshot this tab. Loop sheets omit the duplicate endpoint.
-- `["seek","Wave",0.5]` pauses at a time. `["play","Wave",0.5]` resumes at half speed. Default speed 1. `["pause"]` holds the pose. `["stop"]` restores rest. Play, seek or stop exits a sheet.
-- `["debug",{"bones":true,"ik":true,"trails":["hand_L"],"onion":0.1}]` overlays joints, targets, paths and neighbor poses at ±0.1 s in regular views. Use a subset or `["debug",{}]` to clear.
+- `{"commands":[["sheet","Wave",6,"front"]]}` shows 2–16 samples. Screenshot perspective (default), front, top or left. Loops omit the repeated endpoint.
+- `["seek","Wave",0.5]` pauses at 0.5 s. `["play","Wave",0.5]` plays at half speed (default 1). `["pause"]` holds. `["stop"]` restores rest. Play, seek or stop exits a sheet.
+- `["debug",{"bones":true,"ik":true,"trails":["hand_L"],"onion":0.1}]` overlays joints, targets, paths and poses at ±0.1 s in regular views. Use a subset or `["debug",{}]` to clear.
+- For interactive testing see `controller`. Query `gamepads` for device issues.
 
-- `mm_view({"commands":[["controller"]]})` enters Play Mode for a single character. `["controller",false]` exits. Use in-place clips and isolate the character, since the preview moves the whole scene. The camera follows. Input, travel and bindings stay out of recipes and exports. Exiting restores the previous layout, pose and playback.
-- Name clips Idle, Walk, Run, Jump, Dodge, Attack and Interact for automatic matching. Other clips fill free actions in order A, X, Y, B. Idle / Walk / Wave maps Wave to A. Buttons trigger once and return to locomotion. Use `["controller",{"a":"Wave","x":"Dance","speed":3}]` to override. Keys idle, walk, run, a, b, x, y accept a clip name or null to disable a slot. Speed is walking units per second. It follows the stride and cycle duration of procedural walk clips or defaults to 0.9 times the model height.
-- Query `{"op":"playback"}` for current clip, mapping, speed, offset and standard gamepad availability. Enter or Start toggles Play Mode. WASD or left stick moves, mouse or right stick orbits, Shift or RT sprints, C or LT slows time. Space/K/J/L trigger A/B/X/Y. Q/E or LB/RB cycle clips. Esc exits.
+## Scenes
+
+Name the current model once. Each later `scene` opens an existing definition or creates an empty one. Build in one `mm_exec` batch. With a rigged character and clips loaded, try
+
+```json
+{"commands":[["scene","Hero"],["scene","Gym"],["node","course"],["add","course","gym"],["scene","Demo"],["instance","Gym","level"],["instance","Hero","player"],["add","player","thirdPerson"],["frame"]]}
+```
+
+- Start with `mm_view({"commands":[["controller"]]})`. Stop with `["controller",false]`. See `controller` for controls.
+- `instance scene id P? parent?` or `node id parent? P?` creates a group at local XYZ. Use null for root. Edit a source with `scene`, then reopen the level to refresh all instances. `remove id` drops a node subtree. `unload name` drops an unused inactive definition. `clear` resets the project.
+- `add id type options?` sets one component. thirdPerson expands to input (deadzone), motor (turn, jump, gravity, step, mantle, vault, roll), animator (clip slots, speed) and orbit (distance in character heights, fov, sensitivity). One controlled body per level. Put the other three on it or descendants. Animator must contain one animated instance. An orbit child's P offsets the aim point. Add gym (station) outside the motor for traversal.
+- `["add","zone","trigger",{"radius":3}]`, `["on","zone","enter",["move","door",[0,2,0]]]`. Trigger enter/exit uses player center. Motor emits jump/land in gyms. Actions move by XYZ or show by boolean. Signals reset on exit.
+- Query `tree` for scenes and [path,parent,source,...components], optional id limits the subtree. Query `components` with a path for settings and live position. Use `list` and `get` for local parts. The `stats` query includes instances. See `nodes` for presets and configuration. Save the project as recipe. Export GLB/glTF from a model scene.
+
+## Nodes
+
+`mm_query({"op":"nodes"})` lists types. Add `id:"car"` for its expansion and defaults, or `id:"drive"` for units and ranges. `components` with node path reads live settings. See `scenes` to create instances.
+
+- In `mm_exec`, use `["add","player","thirdPerson"]` or `firstPerson` on an instance with in-place clips. Left stick/WASD moves, right stick/drag looks. First person hides the body and strafes. See `controller` for actions.
+- `["add","ship","fly",{"flight":{"speed":12}}]` moves relative to view. Q/E or shoulders descend/ascend. Shift/south boosts. No collisions.
+- `["add","kart","car",{"drive":{"steer":2},"orbit":{"distance":5}}]` drives with W/S or RT/LT, steers with A/D or left stick. Space/south brakes. Arcade movement uses gym obstacles when present. Both vehicles need visible geometry, no clips.
+- Start via `mm_view({"commands":[["controller"]]})`. Stop with `["controller",false]`. Use `playback` for speed, offset and facing.
+- Tune a component by replacing its options, e.g. `["add","kart","drive",{"accel":10}]`. Omitted fields reset to defaults. A preset replaces controller components on that node. `remove id component` detaches one. Finish the replacement in the same batch.
+- Extend by composing base nodes. For a shoulder camera, use `[["remove","player","orbit"],["node","pivot","player",[0.3,0.2,0]],["add","pivot","orbit",{"fov":60}]]`. Attach trigger nodes and `on` actions for gameplay. Save reusable assemblies as named scenes. Use one input, one motor (motor, flight or drive) and one camera (orbit, or eyes for characters). Character motors also require animator. New component implementations require source code.
+
+## Controller
+
+`mm_view({"commands":[["controller",{"gym":"jump"}]]})` previews one character with in-place clips. `["controller"]` starts at the entrance. Other lanes are walls, ramp, stairs, step, vault, drop and grab. Set gym false for an empty stage. A composed level moves only its motor subtree. A standalone character moves as a whole. Esc, Start or `["controller",false]` restores the editor view. Leaving the gym removes its geometry, stops playback and resets the rig to its modeling pose. With gym false the previous pose and playback resume. Preview stays out of exports.
+
+- Both stages use `controls:"thirdPerson"` by default. Left stick/WASD moves and turns relative to camera. Right stick/drag orbits. Hold left trigger/F for StrafeLeft, StrafeRight and WalkBack.
+- Slots a/b/x/y always mean south/east/west/north. Bind Interact at rest, Jump, Attack, StrongAttack respectively (E/Space/J/L). Focus + east dodges (K). Right trigger/C slows time. Shoulders cycle clips.
+- Match foot phases across Walk, Run and optional Sprint loops. Left stick blends to top speed at full tilt (Shift on keyboard). Use `walk` for stride speed and stance locks. Use root → leg_L/R → knee_L/R → foot_L/R for stairs and arm_L/R → elbow_L/R → hand_L/R for ledges.
+- Gym only. View/T cycles lanes. Move into low steps, narrow barriers or platforms for StepUp, Vault or Mantle. Motor limits in body heights default to step 0.24, vault 0.7, mantle 0.6. Query nodes with id motor to tune.
+- Jump toward a high ledge for Hang. Keep pushing to Climb, pull back to drop. Hold north/L for manual grip, then jump to climb or release to drop. Fall follows descent speed. Land or HardLand follows drop height. Add RollLand (one forward shoulder roll in place) for moving drops ≥1.1 heights with clear ground ahead. Test at full tilt in drop. Motor roll sets the threshold, 0 disables it.
+- Override with `["controller",{"a":"Wave","back":"Retreat","speed":3}]`. Slots idle, walk, back, left, right, run, sprint, dodge, a, b, x, y, step, vault, mantle, hang, climb, fall, land, hardLand, rollLand accept clip names or null. Speed sets walking units/s.
+- Query playback for controls, velocity, blend [from,to,weight], mapping, offset, facing, orbit and gym state (rise or impact during traversal). Query gamepads for device issues. If empty, focus the page and press a pad button. Verify SDL mappings with the user.
 
 ## Examples
 

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { apply, inspect } from './model.js'
-import { registerWebMCP, toolsFor } from './webmcp.js'
+import { apply, inspect } from '../src/model/model.js'
+import { registerWebMCP, toolsFor } from '../src/api/webmcp.js'
 
-const guide = readFileSync(new URL('./minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
 function tools(run = assert.fail, save = assert.fail) {
   return Object.fromEntries(toolsFor(run, guide, save).map((t) => [t.name, t]))
 }

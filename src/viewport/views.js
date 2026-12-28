@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { drawView } from './shading.js'
 import { navigation } from './navigation.js'
 import { defaultStyle, paintBitmap, planDisplay } from './references.js'
-import { vec } from './topology.js'
+import { vec } from '../model/topology.js'
 const stage = document.querySelector('main'),
   views = [],
   colors = ['#fa7684', '#68d7aa', '#749fff']

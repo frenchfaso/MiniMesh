@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
-import { drawView, registerPolygons } from './shading.js'
+import { drawView, registerPolygons } from '../src/viewport/shading.js'
 
 test('quad overlay omits diagonals and restores mesh even when rendering fails', () => {
   const scene = new T.Scene(),

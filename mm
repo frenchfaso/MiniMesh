@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { createHelp } from './commands.js'
+import { createHelp } from './src/api/commands.js'
 import { connect } from 'node:net'
 import { readFileSync, statSync } from 'node:fs'
-import { texturePaths } from './materials.js'
+import { texturePaths } from './src/model/materials.js'
 import { fileURLToPath } from 'node:url'
 const args = process.argv.slice(2)
 let tab
@@ -11,7 +11,7 @@ if (args[0] === '--tab') {
   tab = args.shift()
 }
 if (['help', '--help', '-h'].includes(args[0])) {
-  const guide = createHelp(readFileSync(new URL('minimesh.md', import.meta.url), 'utf8'))
+  const guide = createHelp(readFileSync(new URL('docs/minimesh.md', import.meta.url), 'utf8'))
   try {
     console.log(guide.read(args[1] ?? 'fallback'))
     if (!args[1]) console.log('\n./mm help TOPIC — ' + guide.topics.join(', '))

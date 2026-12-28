@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MiniMesh</title>
+    <link rel="icon" href="./logo.svg" />
+    <link rel="stylesheet" href="./viewport/style.css" />
+    <meta
+      name="description"
+      content="Browser-based 3D modeling for AI agents. Build, inspect and export a model with WebMCP."
+    />
+    <link rel="alternate" type="text/markdown" href="./minimesh.md" title="MiniMesh agent guide" />
+    <link rel="license" href="./LICENSE.txt" />
+  </head>
+  <body>
+    <main
+      aria-label="MiniMesh 3D views"
+      aria-description="WebMCP agents can start with mm_query and op start. See minimesh.md for the agent guide."
+    ></main>
+    <canvas id="render"></canvas>
+    <img src="./logo.svg" alt="MiniMesh" />
+    <nav aria-label="Viewport controls">
+      <button
+        id="reset"
+        title="Reset four views (R)"
+        aria-keyshortcuts="R"
+        aria-label="Reset four views"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6" /></svg>
+      </button>
+      <button id="shade" aria-keyshortcuts="Z" aria-label="Cycle shading">
+        <svg class="solid" viewBox="0 0 24 24" aria-hidden="true">
+          <defs>
+            <radialGradient id="lit" cx=".32" cy=".28" r=".7">
+              <stop stop-color="#fff" />
+              <stop offset=".48" stop-color="#b5abe7" />
+              <stop offset="1" stop-color="#5a527c" />
+            </radialGradient>
+          </defs>
+          <circle cx="12" cy="12" r="9" fill="url(#lit)" stroke-width="1" />
+        </svg>
+        <svg class="wireframe" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <ellipse cx="12" cy="12" rx="4" ry="9" />
+          <path d="M3 12h18M5 6q7 4 14 0M5 18q7-4 14 0" />
+        </svg>
+        <svg class="clay" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="#aaaeb9" />
+          <path d="M5 17A9 9 0 0 1 17 5Q17 17 5 17" fill="#eeeff4" stroke="none" />
+        </svg>
+        <svg class="xray" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke-dasharray="3 3" />
+        </svg>
+      </button>
+      <button
+        id="overlay"
+        aria-keyshortcuts="W"
+        aria-label="Wireframe overlay"
+        title="Wireframe overlay (W)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v10m-9 0v-10l9-5" />
+        </svg>
+      </button>
+      <button
+        id="grid"
+        aria-keyshortcuts="G"
+        aria-label="Grid"
+        title="Grid (G) · Axis gizmos (Shift+G)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 3v18m8-18v18M3 8h18M3 16h18" />
+        </svg>
+      </button>
+      <button
+        id="help"
+        aria-label="Keyboard shortcuts"
+        title="Keyboard shortcuts (?)"
+        aria-haspopup="dialog"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 8a4 4 0 1 1 6 3.5q-2 1-2 3M12 19h.01" stroke-width="2.4" />
+        </svg>
+      </button>
+    </nav>
+    <dialog aria-labelledby="shortcuts">
+      <h2 id="shortcuts">Keyboard shortcuts</h2>
+      <button aria-label="Close shortcuts" title="Close (Esc)" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6" /></svg>
+      </button>
+      <dl>
+        <dt>Lit → Wireframe → Clay</dt>
+        <dd>Z</dd>
+        <dt>Wireframe overlay</dt>
+        <dd>W</dd>
+        <dt>Grid / axis gizmos</dt>
+        <dd>G / Shift G</dd>
+        <dt>Maximize / restore view</dt>
+        <dd>Space</dd>
+        <dt>Perspective / Front / Top / Left</dt>
+        <dd>1 2 3 4</dd>
+        <dt>Four views</dt>
+        <dd>0</dd>
+        <dt>Frame scene</dt>
+        <dd>F</dd>
+        <dt>Reset four views</dt>
+        <dd>R</dd>
+        <dt>Resize quadrant</dt>
+        <dd>PgUp / PgDn</dd>
+        <dt>Zoom</dt>
+        <dd>+ / −</dd>
+        <dt>Pan</dt>
+        <dd>Arrows</dd>
+        <dt>Orbit perspective</dt>
+        <dd>Shift Arrows</dd>
+        <dt>Exit single view / close</dt>
+        <dd>Esc</dd>
+        <dt>Shortcuts</dt>
+        <dd>?</dd>
+      </dl>
+    </dialog>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

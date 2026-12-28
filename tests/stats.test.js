@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three'
-import { apply } from './model.js'
-import { subdivide, triangles } from './topology.js'
-import { surface } from './field.js'
-import { geometryStats } from './stats.js'
-import { toolsFor } from './webmcp.js'
+import { apply } from '../src/model/model.js'
+import { subdivide, triangles } from '../src/model/topology.js'
+import { surface } from '../src/model/field.js'
+import { geometryStats } from '../src/model/stats.js'
+import { toolsFor } from '../src/api/webmcp.js'
 
 test('stats for an empty scene and an empty field group', () => {
   const empty = geometryStats([], new Map())

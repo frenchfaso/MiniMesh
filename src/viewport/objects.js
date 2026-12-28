@@ -1,11 +1,11 @@
 import * as T from 'three/webgpu'
 import { world, invalidate, studioMap } from './views.js'
-import { subdivide, triangles, vec, rot } from './topology.js'
+import { subdivide, triangles, vec, rot } from '../model/topology.js'
 import { registerPolygons } from './shading.js'
-import { surface } from './field.js'
-import { geometryStats } from './stats.js'
-import { maps } from './materials.js'
-import { projectUV } from './uv.js'
+import { surface } from '../model/field.js'
+import { geometryStats } from '../model/stats.js'
+import { maps } from '../model/materials.js'
+import { projectUV } from '../model/uv.js'
 import { decode } from './references.js'
 
 function polygon(o) {

@@ -1,6 +1,6 @@
 import { primitive, edit, extrude, bevel, edges } from './topology.js'
 import { assignSurface, inheritSurface, materialCommand } from './materials.js'
-import { commandError, shapes } from './commands.js'
+import { commandError, shapes } from '../api/commands.js'
 export { shapes }
 const zero = [0, 0, 0]
 const check = (ok, msg) => {

@@ -2,7 +2,7 @@
 
 ## Start
 
-Use the tool names discovered in this tab. Rediscover after navigation. `mm_query({"op":"start"})` returns status plus this map. If `n` > 0, list IDs first. Preserve existing work. Reload clears the scene.
+Use WebMCP tools discovered in this tab. Rediscover after navigation. `mm_query({"op":"start"})` returns status plus this map. If `n` > 0, list IDs first. Preserve existing work. Reload clears the scene.
 
 **Command map** · Use `mm_query({"op":"help","topic":"mesh"})` with any topic below. Send modeling tuples via `mm_exec`.
 
@@ -161,11 +161,11 @@ Use `mm_exec`. Define or patch a shared MeshStandardMaterial with `["mat",name,"
 
 ## Textures
 
-For a quick color image use `mm_exec({"commands":[["map","panel","/art.png","xy"]]})`. Omit projection to keep current UV settings (default box). Base color multiplies the image, so use white for accurate color. `["map","panel",null]` removes the override and reveals any named material map.
+For a quick color image use `mm_exec({"commands":[["map","panel","./art.png","xy"]]})`. Omit projection to keep current UV settings (default box). Base color multiplies the image, so use white for accurate color. `["map","panel",null]` removes the override and reveals any named material map.
 
 - `["map",target,url,projection,repeat,offset,degrees]` and `["uv",target,projection,repeat,offset,degrees]` use the same targets as paint. One UV set for all maps on each mesh or fused group. Example `["uv","barrel","cylinder",[3,1],[0.25,0],90]`. Nonzero repeat is a scalar or [u,v] (default 1), offset defaults to [0,0]. UVs rotate about the center before repetition and offset. A negative repeat flips the axis.
 - Use box for blocks, xy for front panels, xz for floors, zy for side prints, sphere for balls or cylinder for Y-axis wraps. Sphere and cylinder put the seam at −Z. Coordinates follow final local bounds before object transforms, or group bounds for fields. Projected UVs may overlap. Use a separate thin panel for a single printed face. Check seams after reshaping.
-- For a shared PBR set use `["mat","steel",{"map":"/base.png","normalMap":"/normal.png","roughnessMap":"/orm.png","metalnessMap":"/orm.png"}]` then `["paint","shell","steel"]`. Color map and emissiveMap use sRGB. Normal, green roughness and blue metalness use linear data. Map multipliers default to 1 and emissive defaults to white when its map is present. Use null to clear a map.
+- For a shared PBR set use `["mat","steel",{"map":"./base.png","normalMap":"./normal.png","roughnessMap":"./orm.png","metalnessMap":"./orm.png"}]` then `["paint","shell","steel"]`. Color map and emissiveMap use sRGB. Normal, green roughness and blue metalness use linear data. Map multipliers default to 1 and emissive defaults to white when its map is present. Use null to clear a map.
 - Supply same-origin image URLs or raster data URLs. CLI disk images are embedded in recipes. URL recipes need their original assets. GLB/glTF embed images and UVs. Mapping seams can increase rendered vertices without changing the editable cage. A failed image aborts the batch.
 
 ## View
@@ -219,7 +219,7 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 
 ## Fallback
 
-If WebMCP isn't available, call `await window.mm(input)` from a JS integration or use the CLI with the dev server. The static build works without the CLI. Build with `npm ci` and `npm run build`, serve dist/ over HTTPS or loopback HTTP. For development run `npm run dev` and open its URL in the integrated browser.
+On the hosted site use WebMCP in the browser tab. If WebMCP isn't available, call `await window.mm(input)` from a JS integration or use the CLI with the dev server. The static build works without the CLI. Build with `npm ci` and `npm run build`, serve dist/ over HTTPS or loopback HTTP. For development run `npm run dev` and open its URL in the integrated browser.
 
 - Use `./mm help commands` or `./mm help mesh` offline. In JavaScript use `await window.mm("start")` or `await window.mm(["help","mesh"])`. For modeling, pass the commands array directly without the WebMCP wrapper.
 - Run `./mm status` in the repo. For permission errors allow the local socket. With multiple previews use `./mm tabs` then `./mm --tab ID status`. IDs belong to MiniMesh.

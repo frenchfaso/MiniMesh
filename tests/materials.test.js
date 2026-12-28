@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BufferGeometry, Float32BufferAttribute } from 'three'
-import { apply, inspect } from './model.js'
-import { triangles, primitive } from './topology.js'
-import { describeMaterials, texturePaths } from './materials.js'
-import { projectUV } from './uv.js'
+import { apply, inspect } from '../src/model/model.js'
+import { triangles, primitive } from '../src/model/topology.js'
+import { describeMaterials, texturePaths } from '../src/model/materials.js'
+import { projectUV } from '../src/model/uv.js'
 
 test('shared PBR updates are atomic and leave previous batches unchanged', () => {
   const first = apply(

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHistory, historyLimit } from './history.js'
-import { appendRecipe, checkBatch } from './commands.js'
-import { apply } from './model.js'
+import { createHistory, historyLimit } from '../src/model/history.js'
+import { appendRecipe, checkBatch } from '../src/api/commands.js'
+import { apply } from '../src/model/model.js'
 
 test('history moves several passes with one rebuild and preserves redo through failures', () => {
   let renders = 0

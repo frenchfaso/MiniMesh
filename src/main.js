@@ -1,7 +1,7 @@
-import { createHistory } from './history.js'
-import { checkBatch, createHelp, isDisplay, appendRecipe } from './commands.js'
-import { registerWebMCP } from './webmcp.js'
-import guide from './minimesh.md?raw'
+import { createHistory } from './model/history.js'
+import { checkBatch, createHelp, isDisplay, appendRecipe } from './api/commands.js'
+import { registerWebMCP } from './api/webmcp.js'
+import guide from '../docs/minimesh.md?raw'
 import {
   refState,
   prepareDisplay,
@@ -13,10 +13,10 @@ import {
   reset,
   status,
   world,
-} from './views.js'
-import { describeMaterials, texturePaths } from './materials.js'
-import { prepareImages, queryStats, rebuild } from './objects.js'
-import { apply, inspect } from './model.js'
+} from './viewport/views.js'
+import { describeMaterials, texturePaths } from './model/materials.js'
+import { prepareImages, queryStats, rebuild } from './viewport/objects.js'
+import { apply, inspect } from './model/model.js'
 
 const help = createHelp(guide)
 let webmcp = null

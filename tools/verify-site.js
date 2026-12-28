@@ -1,0 +1,23 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { strict as assert } from 'node:assert'
+
+// GitHub Pages serves the app below a project path. Absolute asset paths
+// would resolve against the account site and break the first page load.
+const root = new URL('../dist/', import.meta.url)
+const read = (file) => readFileSync(new URL(file, root), 'utf8')
+const page = read('index.html')
+for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
+  if (path.startsWith('data:')) continue
+  assert.ok(path.startsWith('./') && !path.includes('..'), 'Expected a relative asset: ' + path)
+  assert.ok(read(path).length, 'Empty asset: ' + path)
+}
+for (const file of ['LICENSE.txt', 'THREE-LICENSE.txt', 'minimesh.md']) assert.ok(read(file).length)
+assert.equal(
+  read('minimesh.md'),
+  readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8'),
+)
+const scripts = readdirSync(new URL('assets/', root)).filter((name) => name.endsWith('.js'))
+const code = scripts.map((name) => read('assets/' + name)).join('\n')
+for (const tool of ['mm_query', 'mm_exec', 'mm_view', 'mm_export']) assert.ok(code.includes(tool))
+assert.doesNotMatch(code, /mm:command|mm:ready|\.minimesh\.sock/)
+console.log('Verified relative assets, WebMCP tools, agent guide and license files.')

@@ -1,5 +1,5 @@
-import { commandError } from './commands.js'
-export { isDisplay } from './commands.js'
+import { commandError } from '../api/commands.js'
+export { isDisplay } from '../api/commands.js'
 import { Vector3 } from 'three'
 
 // Screen right and screen up as signed world axes. Left looks down +X.

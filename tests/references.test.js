@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { OrthographicCamera, Vector3 } from 'three'
-import { bitmapRect, defaultStyle, planDisplay, reference } from './references.js'
+import { bitmapRect, defaultStyle, planDisplay, reference } from '../src/viewport/references.js'
 
 function views() {
   return ['perspective', 'front', 'top', 'left'].map((key) => ({

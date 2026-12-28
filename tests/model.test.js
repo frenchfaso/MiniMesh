@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { apply, inspect, shapes } from './model.js'
-import { edges, subdivide, primitive, normal, triangles, vec } from './topology.js'
-import { surface } from './field.js'
+import { apply, inspect, shapes } from '../src/model/model.js'
+import { edges, subdivide, primitive, normal, triangles, vec } from '../src/model/topology.js'
+import { surface } from '../src/model/field.js'
 
 function closed(m) {
   const directed = new Set()
@@ -92,7 +92,7 @@ test('negative sphere removes center', () => {
   assert.ok(Math.abs(Math.max(...radii) - 1) < 0.01)
 })
 for (const [i, match] of [
-  ...readFileSync('minimesh.md', 'utf8')
+  ...readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
     .split('## Examples')[1]
     .matchAll(/^```json\n(.*)\n```/gm),
 ].entries()) {

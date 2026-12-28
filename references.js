@@ -1,3 +1,5 @@
+import { commandError } from './commands.js'
+export { isDisplay } from './commands.js'
 import { Vector3 } from 'three'
 
 // Screen right and screen up as signed world axes. Left looks down +X.
@@ -6,8 +8,6 @@ const vector = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.is
 const positive = (x) => Number.isFinite(x) && x > 0
 const alpha = (x) => Number.isFinite(x) && x >= 0 && x <= 1
 const viewNames = ['perspective', 'front', 'top', 'left']
-const displayOps = new Set(['ref', 'shade', 'overlay', 'zoom', 'pan', 'ortho', 'fitrefs'])
-export const isDisplay = (c) => Array.isArray(c) && displayOps.has(c[0])
 export const defaultStyle = () => ({ mode: 'solid', opacity: 1 })
 
 export function planePoint(key, u, v) {
@@ -128,8 +128,21 @@ function fitRefs(draft, margin = 1.1) {
   }
 }
 
+function validateOrtho(targets) {
+  for (const v of targets) {
+    if (v.key === 'perspective') continue
+    if (
+      !positive(v.height) ||
+      v.height < 0.0001 ||
+      v.height > 1e6 ||
+      v.center.toArray().some((n) => Math.abs(n) > 1e6)
+    )
+      throw Error('Invalid ortho target or visible height')
+  }
+}
+
 // Stage everything, including image decode, before changing any live view.
-export async function planDisplay(views, commands, assets = [], load = decode) {
+export async function planDisplay(views, commands, assets = [], load = decode, indices) {
   const draft = views.map((v) => ({
     key: v.key,
     hidden: v.el.hidden,
@@ -141,72 +154,71 @@ export async function planDisplay(views, commands, assets = [], load = decode) {
     style: v.style,
   }))
   const decoded = new Map()
-  for (const [op, key, arg, b, c, d] of commands) {
-    if (op === 'fitrefs') {
-      fitRefs(draft, key)
-      continue
+  for (const [index, tuple] of commands.entries()) {
+    try {
+      const [op, key, arg, b, c, d] = tuple
+      if (op === 'fitrefs') {
+        fitRefs(draft, key)
+        validateOrtho(draft)
+        continue
+      }
+      const targets = selected(
+        draft,
+        op === 'ortho' ? 'ortho' : key,
+        op === 'shade' || op === 'overlay',
+      )
+      for (const v of targets) {
+        if (op === 'ref') {
+          if (arg === null) {
+            v.ref = null
+            continue
+          }
+          if (typeof arg === 'object' && !Array.isArray(arg)) {
+            if (!v.ref && key === 'ortho') continue
+            if (!v.ref) throw Error('No reference in ' + v.key)
+            v.ref = reference(v.ref.img, v.ref.source, { ...v.ref.options, ...arg })
+            continue
+          }
+          if (typeof arg !== 'string' || !arg) throw Error('Expected bitmap path, patch or null')
+          const asset = assets.find((a) => a.name === arg)
+          if (!decoded.has(arg)) decoded.set(arg, await load(asset?.data ?? arg))
+          if (d != null && (typeof d !== 'object' || Array.isArray(d)))
+            throw Error('Expected reference options')
+          v.ref = reference(decoded.get(arg), arg.startsWith('data:') ? 'embedded' : arg, {
+            height: b ?? 6,
+            opacity: c ?? 0.5,
+            ...d,
+          })
+        } else if (op === 'shade') {
+          if (!['solid', 'clay', 'wireframe', 'xray'].includes(arg))
+            throw Error('Expected solid, clay, wireframe or xray')
+          const opacity = b ?? (arg === 'xray' ? 0.32 : 1)
+          if (!alpha(opacity) || (['solid', 'clay'].includes(arg) && opacity !== 1))
+            throw Error('Invalid shading opacity')
+          v.style = { ...v.style, mode: arg, opacity }
+        } else if (op === 'overlay') {
+          if (typeof arg !== 'boolean') throw Error('Expected overlay true or false')
+          v.style = { ...v.style }
+          if (arg) v.style.overlay = true
+          else delete v.style.overlay
+        } else if (op === 'ortho') {
+          if (!positive(arg)) throw Error('Expected positive visible height')
+          if (!vector(key, 3)) throw Error('Expected target [x,y,z]')
+          v.center = new Vector3(...key)
+          v.height = arg
+        } else if (op === 'zoom') {
+          if (!positive(arg)) throw Error('Zoom factor must be positive')
+          v.height /= arg
+        } else if (op === 'pan') {
+          if (key !== 'ortho' && vector(arg, 2)) v.center.add(planePoint(v.key, ...arg))
+          else if (vector(arg, 3)) v.center.add(new Vector3(...arg))
+          else throw Error('Expected world delta [x,y,z] or individual view delta [u,v]')
+        } else throw Error('Unknown display command')
+      }
+      validateOrtho(targets)
+    } catch (error) {
+      throw commandError(indices?.[index] ?? index, tuple, error.message)
     }
-    const targets = selected(
-      draft,
-      op === 'ortho' ? 'ortho' : key,
-      op === 'shade' || op === 'overlay',
-    )
-    for (const v of targets) {
-      if (op === 'ref') {
-        if (arg === null) {
-          v.ref = null
-          continue
-        }
-        if (typeof arg === 'object' && !Array.isArray(arg)) {
-          if (!v.ref && key === 'ortho') continue
-          if (!v.ref) throw Error('No reference in ' + v.key)
-          v.ref = reference(v.ref.img, v.ref.source, { ...v.ref.options, ...arg })
-          continue
-        }
-        if (typeof arg !== 'string' || !arg) throw Error('Expected bitmap path, patch or null')
-        const asset = assets.find((a) => a.name === arg)
-        if (!decoded.has(arg)) decoded.set(arg, await load(asset?.data ?? arg))
-        if (d != null && (typeof d !== 'object' || Array.isArray(d)))
-          throw Error('Expected reference options')
-        v.ref = reference(decoded.get(arg), arg.startsWith('data:') ? 'embedded' : arg, {
-          height: b ?? 6,
-          opacity: c ?? 0.5,
-          ...d,
-        })
-      } else if (op === 'shade') {
-        if (!['solid', 'clay', 'wireframe', 'xray'].includes(arg))
-          throw Error('Expected solid, clay, wireframe or xray')
-        const opacity = b ?? (arg === 'xray' ? 0.32 : 1)
-        if (!alpha(opacity) || (['solid', 'clay'].includes(arg) && opacity !== 1))
-          throw Error('Invalid shading opacity')
-        v.style = { ...v.style, mode: arg, opacity }
-      } else if (op === 'overlay') {
-        if (typeof arg !== 'boolean') throw Error('Expected overlay true or false')
-        v.style = { ...v.style }
-        if (arg) v.style.overlay = true
-        else delete v.style.overlay
-      } else if (op === 'ortho') {
-        if (!vector(key, 3)) throw Error('Expected target [x,y,z]')
-        v.center = new Vector3(...key)
-        v.height = arg
-      } else if (op === 'zoom') {
-        if (!positive(arg)) throw Error('Zoom factor must be positive')
-        v.height /= arg
-      } else if (op === 'pan') {
-        if (key !== 'ortho' && vector(arg, 2)) v.center.add(planePoint(v.key, ...arg))
-        else if (vector(arg, 3)) v.center.add(new Vector3(...arg))
-        else throw Error('Expected world delta [x,y,z] or individual view delta [u,v]')
-      } else throw Error('Unknown display command')
-    }
-  }
-  for (const v of draft.slice(1)) {
-    if (
-      !positive(v.height) ||
-      v.height < 0.0001 ||
-      v.height > 1e6 ||
-      v.center.toArray().some((n) => Math.abs(n) > 1e6)
-    )
-      throw Error('Invalid ortho target or visible height')
   }
   return draft
 }

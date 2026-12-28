@@ -1,6 +1,7 @@
 import { primitive, edit, extrude, bevel, edges } from './topology.js'
 import { assignSurface, inheritSurface, materialCommand } from './materials.js'
-export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
+import { commandError, shapes } from './commands.js'
+export { shapes }
 const zero = [0, 0, 0]
 const check = (ok, msg) => {
   if (!ok) throw Error(msg)
@@ -12,7 +13,7 @@ const add = (a, b) => {
   check(triple(b), 'Expected XYZ triple')
   return a.map((v, i) => v + b[i])
 }
-export function apply(state, input, materials = new Map()) {
+export function apply(state, input, materials = new Map(), indices) {
   const palette = new Map(materials)
   const commands = Array.isArray(input?.[0]) ? input : [input]
   const items = structuredClone(state)
@@ -61,7 +62,7 @@ export function apply(state, input, materials = new Map()) {
       if (shapes.includes(op) || op === 'mesh') {
         const mesh = op === 'mesh',
           shape = mesh ? a : op
-        check(shapes.includes(shape), 'Unknown shape')
+        check(shapes.includes(shape), 'Expected ' + shapes.join(', '))
         insert({
           id,
           shape,
@@ -125,7 +126,7 @@ export function apply(state, input, materials = new Map()) {
             o.subtract = b === '-'
           }
         } else {
-          check(o.mode === 'mesh', 'Expected mesh or valid operation')
+          check(o.mode === 'mesh', 'Requires a polygon mesh. Create one with ["mesh",id,shape]')
           const ids = (x) => (Number.isInteger(x) ? [x] : x)
           if (op === 'sub') {
             check(Number.isInteger(a) && a >= 0 && a <= 3, 'Levels: 0–3')
@@ -167,7 +168,7 @@ export function apply(state, input, materials = new Map()) {
           )
       }
     } catch (err) {
-      throw Error('#' + (index + 1) + ' ' + err.message)
+      throw commandError(indices?.[index] ?? index, c ?? [], err.message)
     }
   }
   return { items: structuredClone(items), last, palette }

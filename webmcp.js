@@ -1,6 +1,11 @@
-import { isDisplay } from './references.js'
+import { checkBatch, createHelp, isDisplay } from './commands.js'
 
-const commands = { type: 'array', minItems: 1, items: { type: 'array', minItems: 1, items: {} } }
+const tupleList = (description) => ({
+  description,
+  type: 'array',
+  minItems: 1,
+  items: { type: 'array', minItems: 1, items: {} },
+})
 const choices = (...values) => ({ type: 'string', enum: values })
 function tool(name, description, properties, required, execute) {
   return {
@@ -9,16 +14,6 @@ function tool(name, description, properties, required, execute) {
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     execute,
   }
-}
-
-function batch(input) {
-  if (
-    !Array.isArray(input) ||
-    !input.length ||
-    !input.every((c) => Array.isArray(c) && typeof c[0] === 'string')
-  )
-    throw Error('Expected commands as an array of tuples')
-  return input
 }
 
 function download(name, blob) {
@@ -48,34 +43,45 @@ async function exportFile(run, save, { format, name = 'MiniMesh' }) {
 }
 
 export function toolsFor(run, guide, save = download) {
-  const sections = new Map(
-    guide
-      .split(/^## /m)
-      .slice(1)
-      .map((part) => {
-        const [heading, ...lines] = part.split('\n')
-        return [heading.trim().toLowerCase(), lines.join('\n').trim()]
-      }),
-  )
+  const help = createHelp(guide)
   return [
     tool(
       'mm_exec',
-      'Model in this tab. One atomic batch per pass, e.g. [["sphere","a"],["frame"]]. See mm_query help topics techniques, materials (mat/paint), textures (map/uv). Undo/redo run alone.',
-      { commands },
+      'Edit this tab in one atomic batch. Bare shapes fuse. Use mesh for separate parts. Returns {n,tri}. Screenshot this tab after each pass. See mm_query help topics commands or techniques.',
+      {
+        commands: tupleList(
+          'Example [["mesh","body","box"],["bev",".",0.15],["sub",".",2],["frame"]]. "." targets the last part. Frame last. Undo/redo alone, e.g. [["undo",2]].',
+        ),
+      },
       ['commands'],
       ({ commands }) => {
-        const list = batch(commands)
-        if (list.length === 1 && ['undo', 'redo'].includes(list[0][0])) return run(list[0][0])
+        const list = checkBatch(commands)
+        if (list.length === 1 && list[0].length === 1 && ['undo', 'redo'].includes(list[0][0]))
+          return run(list[0][0])
         return run(list)
       },
     ),
     tool(
       'mm_query',
-      'Inspect MiniMesh. stats gives vertices, triangles, bounds and cage counts for scene or id. Use top for the heaviest surfaces. get with id and kind/ids reads cage rows. Help returns one topic (default start). Choose techniques for workflows and examples.',
+      'Start here with {"op":"start"} for scene status, command map and first example. {"op":"help","topic":"commands"} lists tuple signatures. Use techniques to choose a workflow. list gives IDs, get reads one part or cage rows, stats reports geometry costs.',
       {
-        op: choices('status', 'stats', 'materials', 'list', 'get', 'refs', 'recipe', 'help'),
-        topic: choices(...sections.keys()),
-        id: { type: 'string' },
+        op: choices(
+          'start',
+          'status',
+          'stats',
+          'materials',
+          'list',
+          'get',
+          'refs',
+          'recipe',
+          'help',
+        ),
+        topic: { ...choices(...help.topics), description: 'One help section. Defaults to start.' },
+        id: {
+          type: 'string',
+          minLength: 1,
+          description: 'Object ID from list. Required for get. Optional for stats or materials.',
+        },
         top: {
           type: 'integer',
           minimum: 1,
@@ -83,14 +89,16 @@ export function toolsFor(run, guide, save = download) {
           description: 'Scene stats only. Rank by triangle count.',
         },
         kind: choices('vertex', 'edge', 'face'),
-        ids: { type: 'array', items: { type: 'integer', minimum: 0 } },
+        ids: {
+          type: 'array',
+          description: 'Zero-based get rows. Specify kind. Omit for all rows.',
+          items: { type: 'integer', minimum: 0 },
+        },
       },
       ['op'],
       async ({ op, id, top, kind, ids, topic = 'start' }) => {
-        if (op === 'help') {
-          if (!sections.has(topic)) throw Error('Unknown help topic')
-          return sections.get(topic)
-        }
+        if (op === 'start') return { ...(await run('status')), guide: help.read() }
+        if (op === 'help') return help.read(topic)
         if (op === 'materials') return run(['materials', id])
         if (op === 'stats') return run(['stats', id, top])
         if (op === 'get') {
@@ -110,22 +118,24 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_view',
-      'Adjust MiniMesh view. Use [["view","quad",true]], camera, guides, reset or frame alone. Batch ref, shade (solid, wireframe, clay, xray), overlay (target, boolean), pan, zoom, ortho and fitrefs.',
-      { commands },
+      'Adjust previews only. Run view, camera, guides or reset alone. Batch shade, overlay, ref, fitrefs, pan, zoom, ortho and optional final frame. See help topics view and refs.',
+      {
+        commands: tupleList(
+          'Example [["view","quad",true]] to frame, or [["shade","all","clay"],["overlay","all",true]] to inspect edges.',
+        ),
+      },
       ['commands'],
       ({ commands }) => {
-        const list = batch(commands)
+        const list = checkBatch(commands, true)
         const [first] = list
-        if (list.length === 1 && ['view', 'camera', 'guides', 'frame', 'reset'].includes(first[0]))
+        if (list.length === 1 && !isDisplay(first))
           return run(first[0] === 'reset' ? 'reset' : first)
-        if (!list.every(isDisplay))
-          throw Error('Expected display commands only. Use layout, guides or camera alone.')
         return run(list)
       },
     ),
     tool(
       'mm_export',
-      'Request a browser download of baked geometry or editable JSON. Optional name is a filename without extension.',
+      'Download a baked GLB/glTF or editable recipe JSON before reload. Name omits extension. Returns filename and size. Verify download in the browser.',
       {
         format: choices('glb', 'gltf', 'recipe'),
         name: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,80}$' },
@@ -137,12 +147,15 @@ export function toolsFor(run, guide, save = download) {
 }
 
 export async function registerWebMCP(run, guide, host = window) {
-  const result = { api: null, tools: [] }
   const tools = toolsFor(run, guide)
   // Older Chromium builds and embedded browsers use ModelContext.
   for (const api of ['document.modelContext', 'navigator.modelContext', 'toolManager']) {
+    const controller = new AbortController()
+    const registered = []
+    let registry,
+      ready = false
     try {
-      const registry = api.split('.').reduce((value, k) => value?.[k], host)
+      registry = api.split('.').reduce((value, k) => value?.[k], host)
       if (!registry?.registerTool) continue
       const modern = api === 'toolManager'
       for (const { execute, name, description, inputSchema } of tools) {
@@ -158,27 +171,37 @@ export async function registerWebMCP(run, guide, host = window) {
               },
             }
           : { name, description, inputSchema, annotations: { readOnlyHint: readOnly } }
-        await registry.registerTool({
-          ...definition,
-          execute: async (input) => {
-            try {
-              const value = await execute(input)
-              if (modern) return { result: value }
-              const text = typeof value === 'string' ? value : JSON.stringify(value)
-              return { content: [{ type: 'text', text }] }
-            } catch (err) {
-              if (modern) throw err
-              return { isError: true, content: [{ type: 'text', text: err.message }] }
-            }
+        await registry.registerTool(
+          {
+            ...definition,
+            execute: async (input) => {
+              try {
+                if (!ready)
+                  throw Error('MiniMesh tools are unavailable. Rediscover tools in this tab.')
+                const value = await execute(input)
+                if (modern) return { result: value }
+                const text = typeof value === 'string' ? value : JSON.stringify(value)
+                return { content: [{ type: 'text', text }] }
+              } catch (err) {
+                if (modern) throw err
+                return { isError: true, content: [{ type: 'text', text: err.message }] }
+              }
+            },
           },
-        })
-        result.api = api
-        result.tools.push(name)
+          { signal: controller.signal },
+        )
+        registered.push(name)
       }
+      ready = true
+      return { api, tools: registered }
     } catch (err) {
+      // Current registries honor the signal. Older implementations use unregisterTool.
+      controller.abort()
+      if (registry?.unregisterTool) {
+        await Promise.allSettled(registered.map(async (name) => registry.unregisterTool(name)))
+      }
       console.warn('MiniMesh WebMCP registration:', api, err)
     }
-    if (result.tools.length) break
   }
-  return result
+  return { api: null, tools: [] }
 }

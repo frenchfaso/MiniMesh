@@ -1,0 +1,135 @@
+// Tuple signatures power both validation and compact, on-demand agent help.
+// Each trailing argument marked with ? is optional.
+export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
+const groups = {
+  meta: ['shape id P? S? blend? sign? R? group?', 'blend id width sign?'],
+  mesh: [
+    'mesh id shape P? S? R?',
+    'ex id faces distance',
+    'edit id kind ids move? rotate? scale?',
+    'bev id width kind? ids?',
+    'sub id level',
+  ],
+  transform: [
+    'set id P S? R?',
+    'move id P',
+    'rotate id R',
+    'scale id S',
+    'copy id newId offset?',
+    'mirror id newId axis?',
+    'array id total offset rotationStep?',
+    'del id',
+    'clear',
+  ],
+  materials: ['mat name colorOrProperties roughness? metalness?', 'paint target nameOrNull'],
+  textures: [
+    'map target imageOrNull projection? repeat? offset? degrees?',
+    'uv target projection repeat? offset? degrees?',
+  ],
+  refs: ['ref view imageOrPatchOrNull height? opacity? options?', 'fitrefs margin?'],
+  standalone: ['view layout fit?', 'camera eye target? fov?', 'guides grid? axes?', 'reset'],
+  recovery: ['undo steps?', 'redo steps?'],
+  view: [
+    'ortho center height',
+    'pan view delta',
+    'zoom view factor',
+    'shade view mode opacity?',
+    'overlay view boolean',
+    'frame margin?',
+  ],
+}
+const specs = new Map()
+for (const [topic, entries] of Object.entries(groups)) {
+  for (const signature of entries) {
+    const parts = signature.split(' ')
+    const min = parts.filter((p) => !p.endsWith('?')).length
+    for (const op of parts[0] === 'shape' ? shapes : [parts[0]]) {
+      specs.set(op, {
+        topic: topic === 'standalone' ? 'view' : topic,
+        standalone: topic === 'standalone',
+        display: (topic === 'view' || topic === 'refs') && op !== 'frame',
+        signature: [op, ...parts.slice(1)].join(' '),
+        min,
+        max: parts.length,
+      })
+    }
+  }
+}
+
+const commandHelp = [
+  'mm_exec takes {"commands":[["mesh","m","box"],["frame"]]}. One line per tuple. ? means optional. Use null to skip P, S or R.',
+  'P = XYZ position, S = scale (scalar or XYZ), R = XYZ degrees. "." = last object in this batch.',
+  'shape = ' + shapes.join(' | '),
+  ...Object.entries(groups).map(([topic, entries]) => topic + '\n' + entries.join('\n')),
+  'Send standalone tuples individually to mm_view. Run undo or redo alone via mm_exec. Frame must be last.',
+].join('\n\n')
+
+export function commandError(index, tuple, reason) {
+  const op = tuple[0]
+  const spec = specs.get(op)
+  const hint = spec ? spec.signature + ' (help: ' + spec.topic + ')' : 'help: commands'
+  return Error('#' + (index + 1) + ' ' + op + ' — ' + reason + '. ' + hint)
+}
+
+export const isDisplay = (tuple) => specs.get(tuple[0])?.display === true
+
+export function checkBatch(commands, viewOnly = false) {
+  if (!Array.isArray(commands) || !commands.length)
+    throw Error('Expected {"commands":[["sphere","body"],["frame"]]}')
+  for (const [i, c] of commands.entries()) {
+    if (!Array.isArray(c) || typeof c[0] !== 'string')
+      throw Error('#' + (i + 1) + ' Expected a tuple inside commands, e.g. [["sphere","body"]]')
+    const op = c[0]
+    const spec = specs.get(op)
+    const fail = (reason) => {
+      throw commandError(i, c, reason)
+    }
+    if (!spec) fail('Unknown command')
+    if (viewOnly && !['view', 'refs'].includes(spec.topic)) fail('Use mm_exec for modeling')
+    if (spec.standalone && (!viewOnly || commands.length !== 1)) fail('Run alone via mm_view')
+    if (spec.topic === 'recovery') {
+      if (commands.length !== 1) fail('Run alone')
+      if (c.length > 1 && (!Number.isInteger(c[1]) || c[1] < 1))
+        fail('Expected a positive step count')
+    }
+    if (c.length < spec.min || c.length > spec.max) fail('Wrong argument count')
+    if (op === 'guides' && c.slice(1).some((v) => typeof v !== 'boolean'))
+      fail('Expected boolean flags')
+    if (op === 'view' && c.length === 3 && typeof c[2] !== 'boolean') fail('Expected boolean fit')
+    if (op === 'frame') {
+      if (i !== commands.length - 1) fail('Place frame last')
+      const margin = c[1] ?? 1.28
+      if (!Number.isFinite(margin) || margin < 1 || margin > 100) fail('Margin must be 1–100')
+    }
+  }
+  return commands
+}
+
+export function createHelp(guide) {
+  const sections = new Map(
+    guide
+      .split(/^## /m)
+      .slice(1)
+      .map((part) => {
+        const [heading, ...lines] = part.split('\n')
+        return [heading.trim().toLowerCase(), lines.join('\n').trim()]
+      }),
+  )
+  sections.set('commands', commandHelp)
+  const topics = [...sections.keys()]
+  function read(topic = 'start') {
+    if (!sections.has(topic)) throw Error('Unknown help topic. Choose ' + topics.join(', '))
+    return sections.get(topic)
+  }
+  return { topics, read }
+}
+
+// Resolve a leading shorthand before flattening successive passes into a recipe.
+// Otherwise a previous pass that ended by editing a different ID changes replay.
+export function appendRecipe(state, edits) {
+  const cut = edits.findLastIndex((c) => c[0] === 'clear')
+  if (cut >= 0) return edits.slice(cut + 1)
+  const first = edits.find((c) => c[0] !== 'mat')
+  if (first?.[1] === '.' && state.items.length) first[1] = state.items.at(-1).id
+  return state.recipe.concat(edits)
+}

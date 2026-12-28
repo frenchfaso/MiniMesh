@@ -179,8 +179,8 @@ export function refState() {
   )
 }
 
-export async function prepareDisplay(commands, assets) {
-  const next = await planDisplay(views, commands, assets)
+export async function prepareDisplay(commands, assets, indices) {
+  const next = await planDisplay(views, commands, assets, undefined, indices)
   return () => {
     views.forEach((v, i) => {
       const { ref, style, center, height } = next[i]

@@ -1,6 +1,7 @@
+import { createHistory } from './history.js'
+import { checkBatch, createHelp, isDisplay, appendRecipe } from './commands.js'
 import { registerWebMCP } from './webmcp.js'
 import guide from './minimesh.md?raw'
-import { isDisplay } from './references.js'
 import {
   refState,
   prepareDisplay,
@@ -17,21 +18,9 @@ import { describeMaterials, texturePaths } from './materials.js'
 import { prepareImages, queryStats, rebuild } from './objects.js'
 import { apply, inspect } from './model.js'
 
+const help = createHelp(guide)
 let webmcp = null
-let state = { items: [], recipe: [], palette: new Map(), images: new Map() },
-  tri = 0
-const undo = [],
-  redo = []
-const stats = () => ({ n: state.items.length, tri })
-
-function history(from, to) {
-  if (from.length) {
-    tri = rebuild(from.at(-1))
-    to.push(state)
-    state = from.pop()
-  }
-  return stats()
-}
+const history = createHistory(rebuild)
 
 async function exportModel(binaryFormat) {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
@@ -45,15 +34,18 @@ async function exportModel(binaryFormat) {
 }
 
 function command(msg, assets) {
+  const { state } = history
+  if (msg === 'help') return help.read()
+  if (msg === 'start') return { ...command('status'), guide: help.read() }
   if (msg === 'refs') return structuredClone(refState())
   if (msg === 'materials') return describeMaterials(state.items, state.palette)
   if (msg === 'list') return inspect(state.items)
   if (msg === 'stats') return queryStats(state.items)
-  if (msg === 'status') return { ...status(), ...stats(), webmcp: webmcp?.api ?? null }
+  if (msg === 'status')
+    return { ...status(), ...history.stats(), ...history.counts(), webmcp: webmcp?.api ?? null }
   if (msg === 'recipe') return [['clear'], ...structuredClone(state.recipe)]
   if (msg === 'glb' || msg === 'gltf') return exportModel(msg === 'glb')
-  if (msg === 'undo') return history(undo, redo)
-  if (msg === 'redo') return history(redo, undo)
+  if (msg === 'undo' || msg === 'redo') return history.step(msg)
   if (msg === 'reset') {
     reset()
     return 'ok'
@@ -64,9 +56,12 @@ function command(msg, assets) {
   }
   if (!Array.isArray(msg) || !msg.length) throw Error('Expected tuple or batch')
   const [op, ...args] = msg
+  if (op === 'help') return help.read(args[0])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
   if (op === 'stats') return queryStats(state.items, args[0] ?? undefined, args[1])
   if (op === 'get') return structuredClone(inspect(state.items, ...args))
+  if (['view', 'guides', 'camera', 'reset'].includes(op)) checkBatch([msg], true)
+  if (op === 'reset') return command('reset')
   if (op === 'view') {
     layout(...args)
     return 'ok'
@@ -80,36 +75,44 @@ function command(msg, assets) {
     return 'ok'
   }
   const batch = structuredClone(Array.isArray(op) ? msg : [msg])
+  checkBatch(batch)
+  if (batch.length === 1 && ['undo', 'redo'].includes(batch[0][0])) return history.step(...batch[0])
   const fit = batch.at(-1)?.[0] === 'frame' ? batch.pop() : null
   const margin = fit?.[1] ?? 1.28
-  if (!Number.isFinite(margin) || margin < 1 || margin > 100) throw Error('Invalid margin')
-  const display = batch.filter(isDisplay),
-    edits = batch.filter((c) => !isDisplay(c))
+  // Keep the caller's tuple numbers even when display and modeling are staged separately.
+  const display = [],
+    edits = [],
+    displayIndices = [],
+    editIndices = []
+  batch.forEach((tuple, i) => {
+    if (isDisplay(tuple)) {
+      display.push(tuple)
+      displayIndices.push(i)
+    } else {
+      edits.push(tuple)
+      editIndices.push(i)
+    }
+  })
   if (assets?.length)
     for (const c of edits)
       texturePaths(c, (path) => assets.find((a) => a.name === path)?.data ?? path)
-  const pending = edits.length ? apply(state.items, edits, state.palette) : null
+  const pending = edits.length ? apply(state.items, edits, state.palette, editIndices) : null
   const images = pending && prepareImages(pending.items, pending.palette, state.images)
   function commit(loaded, show) {
     if (pending) {
       const { items, palette } = pending
-      const cut = edits.findLastIndex((c) => c[0] === 'clear')
-      const recipe = cut >= 0 ? edits.slice(cut + 1) : state.recipe.concat(edits)
-      const next = { items, palette, images: loaded, recipe }
-      tri = rebuild(next)
-      undo.push(state)
-      if (undo.length > 48) undo.shift()
-      redo.length = 0
-      state = next
+      const recipe = appendRecipe(state, edits)
+      history.commit({ items, palette, images: loaded, recipe })
     }
     show?.()
     if (fit) frame(margin)
-    return stats()
+    return history.stats()
   }
   if (display.length || images instanceof Promise)
-    return Promise.all([images, display.length ? prepareDisplay(display, assets) : null]).then(
-      ([loaded, show]) => commit(loaded, show),
-    )
+    return Promise.all([
+      images,
+      display.length ? prepareDisplay(display, assets, displayIndices) : null,
+    ]).then(([loaded, show]) => commit(loaded, show))
   return commit(images)
 }
 

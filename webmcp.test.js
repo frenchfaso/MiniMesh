@@ -14,6 +14,7 @@ test('help topics match the agent guide and return just the requested section', 
   const topics = q.inputSchema.properties.topic.enum
   assert.deepEqual(topics, [
     'start',
+    'recovery',
     'techniques',
     'robot',
     'profiles',
@@ -32,6 +33,7 @@ test('help topics match the agent guide and return just the requested section', 
     'examples',
     'export',
     'fallback',
+    'commands',
   ])
   for (const topic of topics) {
     const body = await q.execute({ op: 'help', topic })
@@ -53,6 +55,7 @@ test('modeling tools point to techniques and every suggested topic is reachable'
 })
 
 for (const [topic, count] of Object.entries({
+  start: 1,
   robot: 5,
   profiles: 1,
   organic: 5,
@@ -185,4 +188,82 @@ test('discovery via ModelContext, ToolManager or no browser integration', async 
     if (modern) await assert.rejects(query.execute({ op: 'undo' }))
     else assert.equal((await query.execute({ op: 'undo' })).isError, true)
   }
+})
+
+test('start reads status once and maps the command vocabulary to usable topics', async () => {
+  const calls = []
+  const { mm_query: q, mm_export: x } = tools((op) => {
+    calls.push(op)
+    return { n: 2, tri: 24, undo: 3, redo: 1 }
+  })
+  const start = await q.execute({ op: 'start' })
+  assert.deepEqual(calls, ['status'])
+  assert.equal(start.undo, 3)
+  assert.equal(start.guide, await q.execute({ op: 'help' }))
+  assert.ok(start.guide.length < 1900)
+  const map = start.guide.split('**First pass**')[0]
+  const topics = q.inputSchema.properties.topic.enum
+  for (const [, topic] of map.matchAll(/^\| (\w+) \|/gm)) {
+    if (topic !== 'Topic') assert.ok(topics.includes(topic), topic)
+  }
+  const commands = await q.execute({ op: 'help', topic: 'commands' })
+  const operations = commands
+    .split('\n')
+    .filter((line) => /^[a-z]+( |$)/.test(line))
+    .map((line) => line.split(' ')[0])
+  for (const op of [
+    ...operations,
+    ...q.inputSchema.properties.op.enum,
+    ...x.inputSchema.properties.format.enum,
+  ]) {
+    if (['shape', 'standalone', 'mm_exec'].includes(op)) continue
+    assert.match(map, new RegExp('\\b' + op + '\\b'))
+  }
+})
+test('batch diagnostics point to the tuple, signature and recovery topic', () => {
+  const { mm_exec: e, mm_view: v } = tools()
+  assert.throws(
+    () =>
+      e.execute({
+        commands: [
+          ['box', 'a'],
+          ['bev', 'a'],
+        ],
+      }),
+    /#2 bev.*bev id width.*mesh/,
+  )
+  assert.throws(() => e.execute({ commands: [['frame'], ['box', 'a']] }), /#1 frame.*last/)
+  assert.throws(
+    () => e.execute({ commands: [['extrude', 'a', 0, 1]] }),
+    /Unknown command.*commands/,
+  )
+  assert.throws(() => e.execute({ commands: [['undo'], ['clear']] }), /alone/)
+  assert.throws(() => e.execute({ commands: [['undo', 0]] }), /positive step/)
+  assert.throws(() => v.execute({ commands: [['guides', 'false']] }), /boolean/)
+  assert.throws(() => v.execute({ commands: [['reset', 'all']] }), /argument count/)
+  assert.throws(() => v.execute({ commands: [['redo']] }), /mm_exec/)
+})
+test('a partially registered API rolls back before trying the next registry', async (t) => {
+  const live = new Map()
+  t.mock.method(console, 'warn', () => {})
+  const broken = {
+    registerTool(tool, { signal }) {
+      if (live.size === 2) throw Error('registration failed')
+      live.set(tool.name, tool)
+      signal.addEventListener('abort', () => live.delete(tool.name))
+    },
+  }
+  const backup = {
+    registerTool(tool) {
+      assert.ok(!live.has(tool.name))
+      live.set(tool.name, tool)
+    },
+  }
+  const result = await registerWebMCP(assert.fail, guide, {
+    document: { modelContext: broken },
+    navigator: { modelContext: backup },
+  })
+  assert.equal(result.api, 'navigator.modelContext')
+  assert.deepEqual([...live.keys()], result.tools)
+  assert.equal(live.size, 4)
 })

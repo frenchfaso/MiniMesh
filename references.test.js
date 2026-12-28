@@ -162,3 +162,10 @@ test('overlay is independent of shading and validated per target', async () => {
   }
   for (const view of v) assert.deepEqual(view.style, defaultStyle())
 })
+
+test('mixed passes report the original tuple position for invalid view bounds', async () => {
+  await assert.rejects(
+    planDisplay(views(), [['zoom', 'front', 1e9]], [], load, [3]),
+    /#4 zoom.*help: view/,
+  )
+})

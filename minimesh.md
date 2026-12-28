@@ -2,14 +2,43 @@
 
 ## Start
 
-Prefer WebMCP in the current MiniMesh tab. Discover tools in that document and use the exact returned names (some harnesses append IDs). Rediscover after navigation. A fresh tab starts empty.
+Use the tool names discovered in this tab. Rediscover after navigation. `mm_query({"op":"start"})` returns status plus this map. If `n` > 0, list IDs first. Preserve existing work. Reload clears the scene.
 
-- Inspect first with `mm_query({"op":"status"})`. Need a modeling strategy? Ask `mm_query({"op":"help","topic":"techniques"})` or jump to `robot`, `profiles`, `organic`, `hard_surface` or `subdivision`. For syntax use `basics`, `meta`, `mesh`, `transform`, `view`, `refs` or `export`. See also `examples` and `fallback`.
-- `mm_exec({"commands":[["sphere","body"],["frame"]]})` creates a field and frames it. Always nest tuples in an array. One batch per pass, one geometry undo, compact counts. Invalid geometry aborts the pass. Run `[["undo"]]` or `[["redo"]]` alone.
-- `mm_view({"commands":[["view","quad",true]]})` controls the preview. Take a screenshot of the same tab. Check perspective/front above top/left. Fix silhouette, gaps and alignment by ID. Keep framing stable.
-- `mm_query({"op":"stats","top":3})` shows geometry totals and the three most expensive surfaces. See `stats` for single parts.
-- Use `materials` for shared PBR finishes and `textures` for automatic UV mapping. Send these tuples through `mm_exec` in the same batch as modeling.
-- `mm_export({"format":"glb","name":"Model"})` requests a browser download. Save before reload. No autosave.
+**Command map** · Use `mm_query({"op":"help","topic":"mesh"})` with any topic below. Send modeling tuples via `mm_exec`.
+
+| Topic | Operations |
+| --- | --- |
+| basics | mm_query · status, list, get, help, start |
+| meta | Fuse or cut · sphere, box, capsule, cylinder, cone, torus, blend |
+| mesh | Separate parts · mesh, ex (extrude), edit, bev (bevel), sub (subdivide) |
+| transform | set, move, rotate, scale, copy, mirror, array, del, clear |
+| materials | mat, paint · query materials |
+| textures | map, uv |
+| view | mm_view · view, camera, guides, reset, frame, shade, overlay, ortho, pan, zoom |
+| refs | ref, fitrefs · query refs |
+| stats | query stats · bounds, geometry costs |
+| export | mm_export · recipe, glb, gltf |
+| recovery | undo, redo · optional step count, e.g. `["undo",2]` |
+
+**First pass** · +Y up, +Z front, XYZ degrees. Unit box spans −1 to +1. Unique IDs. `"."` targets the last part touched within a batch. For an empty scene send this to `mm_exec`.
+
+```json
+{"commands":[["mesh","shell","box",null,[1,0.65,0.5]],["bev",".",0.2],["sub",".",2],["frame"]]}
+```
+
+- Send one batch per visual pass. Result `{n,tri}` counts editable items and triangles. Screenshot **the same tab**. Compare perspective and front above top and left. Adjust by ID. Keep framing stable.
+- Ask for `techniques` to choose a workflow, `commands` for signatures, or a specific topic above. For errors see `recovery`.
+- Check `mm_query({"op":"stats","top":3})` before export. Use `mm_export` with `{"format":"recipe"}` for editing or `{"format":"glb"}` for delivery.
+
+## Recovery
+
+- An invalid tuple aborts the batch. `#3` means the third tuple including preview commands. Fix it and resend the complete failed batch. Undo would revert a previous success.
+- A timeout has an unknown outcome. Check `mm_query({"op":"list"})` or `{"op":"get","id":"shell"}` before retrying. Repeating a relative edit can move a part twice.
+- If a successful pass looks wrong, send `mm_exec({"commands":[["undo"]]})` alone. Redo works the same way. History tracks up to 48 model passes per tab. Edits to geometry, materials and UVs share a history. A new successful edit discards redo. Preview changes and rejected batches leave history intact. Reload loses history.
+- Read `undo` and `redo` in start or status before jumping several passes. `{"commands":[["undo",3]]}` goes back three passes in one rebuild. `{"commands":[["redo",3]]}` restores them. A multi-step request exceeding the available count fails without changes. A single step at the limit returns `applied:0`. Results include applied steps, remaining undo/redo counts, n and tri.
+- If an ID is missing, check the tab, spelling and case. Query face IDs again after topology edits. A field cannot be beveled or subdivided. Use a mesh for those operations.
+- If `n` is positive but `tri` is zero, check for a field group with only cuts or a cut that removed the entire surface. If triangles exist, inspect `{"op":"refs"}` for opacity, then frame the model unless matching a calibrated sheet.
+- Avoid requesting the entire recipe for inspection. It can contain embedded bitmaps. Use list, get, stats or materials instead. Replay a recipe in a fresh tab because it begins with clear.
 
 ## Techniques
 
@@ -86,7 +115,9 @@ Compare the same beveled cage at levels 0, 1 and 2 from left to right in front v
 
 ## Basics
 
-Use `mm_exec` for all modeling tuples. Omit trailing defaults, use null to skip positions. Unique string IDs. Within a batch "." targets the last touched or created object. P = [x,y,z], S = scalar or triple, R = XYZ Euler degrees. Defaults P,R zero, S one. +Y up, +X right, +Z toward front viewer. Unit box spans −1…1. Cylinder/cone along Y, height 2, radius 1. Capsule radius .58, full height 2.7. Torus around Y, major/minor .72/.28.
+Use `mm_query` with `{"op":"start"}` once for status and command discovery. Use `{"op":"status"}` for compact counts (`n` items, `tri` triangles), available undo and redo counts, layout, guides, renderer and WebMCP availability. Use `{"op":"help","topic":"mesh"}` to read one section.
+
+Use `mm_exec` for all modeling tuples. Ask for the `commands` help topic for every signature. Omit trailing defaults, use null to skip positions. At most 256 items. Unique case-sensitive IDs of 1–60 letters (ASCII), digits, underscores, dots or hyphens. A single dot is reserved. Within a batch "." targets the last touched or created object. P = [x,y,z], S = scalar or triple, R = XYZ Euler degrees. Defaults P,R zero, S one. +Y up, +X right, +Z toward front viewer. Unit box spans −1…1. Cylinder/cone along Y, height 2, radius 1. Capsule radius .58, full height 2.7. Torus around Y, major/minor .72/.28.
 
 Inspect with `mm_query`: `{"op":"list"}` returns IDs. `{"op":"get","id":"m"}` gives a summary. Add `"kind":"face","ids":[0,4]` to select rows. Kinds vertex, edge, face. Omit ids for all rows. Vertex rows give coordinates. Edge and face rows give vertex indices. First column is row ID.
 
@@ -139,11 +170,7 @@ For a quick color image use `mm_exec({"commands":[["map","panel","/art.png","xy"
 
 ## View
 
-Send tuples as `mm_view({"commands":[...]})`. Run each of these alone: `["view","wide",true]` sets layout and optionally frames (quad, wide, perspective, front, top, left). `["camera",[5,3,7],[0,0,0],42]` sets eye, target and vertical FOV. `["guides",false]` hides grid and axis gizmos. Pass both flags to control them independently, e.g. `["guides",true,false]`. `["reset"]` resets cameras. `["frame",1.28]` fits geometry (margin 1–100).
-
-Mouse navigation shares the same cameras. Drag to orbit in perspective or pan in an orthographic view. Right or middle drag pans, wheel zooms. Orthographic gestures stay linked. Drag quad dividers to resize. Double-click or use a corner button to maximize/restore. Esc leaves a single view. The reset arrow restores equal quadrants and frames the scene or references.
-
-Keyboard (`?` for help) works across all views. Z cycles lit → wireframe → clay, W toggles edges over lit or clay, G toggles grids and Shift+G toggles axis gizmos. F frames geometry, R resets the layout and cameras. 1–4 select perspective/front/top/left, 0 returns to quad. Hover a viewport for Space (maximize/restore), PgUp/PgDn (resize quadrant), +/- (zoom), arrows (pan) and Shift+arrows (orbit perspective).
+Send tuples as `mm_view({"commands":[...]})`. Use view, camera, guides and reset individually. Frame can also end a batch. `["view","wide",true]` sets layout and optionally frames (quad, wide, perspective, front, top, left). `["camera",[5,3,7],[0,0,0],42]` sets eye, target and vertical FOV. `["guides",false]` hides grid and axis gizmos. Pass both flags to control them independently, e.g. `["guides",true,false]`. `["reset"]` resets cameras. `["frame",1.28]` fits geometry (margin 1–100).
 
 Batch the following with each other or reference settings:
 
@@ -153,17 +180,17 @@ Batch the following with each other or reference settings:
 
 ## Refs
 
-Keep the perspective solid. Calibrate once in quad view. Pass the array as `commands` to mm_view. Use same-origin paths or raster data URLs. Browser tools cannot open arbitrary local paths. For files on disk use the CLI fallback.
+Keep the perspective solid. Calibrate once in quad view. Send this input to mm_view. Use same-origin paths or raster data URLs. Browser tools cannot open arbitrary local paths. For files on disk use the CLI fallback.
 
 Example for a 3072×1024 PNG with square front, left and top panels. The same image is sent and decoded once per batch.
 
 ```json
-[
+{"commands":[
   ["ref","front","sheet.png",6,0.65,{"crop":[0,0,1024,1024]}],
   ["ref","left","sheet.png",6,0.65,{"crop":[1024,0,1024,1024]}],
   ["ref","top","sheet.png",6,0.65,{"crop":[2048,0,1024,1024]}],
   ["fitrefs"],["shade","ortho","xray",0.22]
-]
+]}
 ```
 
 - `["ref",view,path,height,opacity,options]`. CLI reads local PNG/JPEG/WebP/BMP (24 MiB combined). JS accepts same-origin paths or raster data URLs. Default height 6 world units, opacity 0.5. Crop [x,y,width,height] in source pixels from upper left, default full image. Aspect preserved. Height applies to the whole crop including padding.
@@ -172,18 +199,18 @@ Example for a 3072×1024 PNG with square front, left and top panels. The same im
 
 ## Examples
 
-Use the JSON arrays below as the commands field of mm_exec. Shell wrappers are for the CLI fallback.
+Send each example as a separate mm_exec input in a fresh tab.
 
 In an empty scene, a smooth symmetric character with recessed eyes and a polygon base:
 
-```sh
-./mm '[["sphere","body",null,[1.15,1,1]],["sphere","head",[0,1.15,0],0.88,0.42],["capsule","ear",[0.47,2,0],0.54,0.24,"+",[0,0,-15]],["mirror","ear","earR"],["sphere","eye",[0.33,1.28,0.8],0.17,0.06,"-"],["mirror","eye","eyeR"],["mesh","base","box",[0,-1.2,0],[1.6,0.24,1.4]],["bev",".",0.15],["sub",".",2],["frame"]]'
+```json
+{"commands":[["sphere","body",null,[1.15,1,1]],["sphere","head",[0,1.15,0],0.88,0.42],["capsule","ear",[0.47,2,0],0.54,0.24,"+",[0,0,-15]],["mirror","ear","earR"],["sphere","eye",[0.33,1.28,0.8],0.17,0.06,"-"],["mirror","eye","eyeR"],["mesh","base","box",[0,-1.2,0],[1.6,0.24,1.4]],["bev",".",0.15],["sub",".",2],["frame"]]}
 ```
 
 In another empty scene, extrude a box, taper its top face and smooth the cage:
 
-```sh
-./mm '[["mesh","m","box",null,[1,0.55,0.7]],["ex",".",4,1.2],["edit",".","face",4,null,null,0.6],["bev",".",0.12],["sub",".",2],["frame"]]'
+```json
+{"commands":[["mesh","m","box",null,[1,0.55,0.7]],["ex",".",4,1.2],["edit",".","face",4,null,null,0.6],["bev",".",0.12],["sub",".",2],["frame"]]}
 ```
 
 ## Export
@@ -194,6 +221,7 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 
 If WebMCP isn't available, call `await window.mm(input)` from a JS integration or use the CLI with the dev server. The static build works without the CLI. Build with `npm ci` and `npm run build`, serve dist/ over HTTPS or loopback HTTP. For development run `npm run dev` and open its URL in the integrated browser.
 
+- Use `./mm help commands` or `./mm help mesh` offline. In JavaScript use `await window.mm("start")` or `await window.mm(["help","mesh"])`. For modeling, pass the commands array directly without the WebMCP wrapper.
 - Run `./mm status` in the repo. For permission errors allow the local socket. With multiple previews use `./mm tabs` then `./mm --tab ID status`. IDs belong to MiniMesh.
 - `./mm '[["sphere","body"],["frame"]]'` or stdin. `./mm list`, `./mm '["get","m","face",[0,4]]'`, `./mm refs`, `./mm undo`, `./mm redo`, `./mm reset`.
 - `./mm stats`, `./mm '["stats","Helmet"]'`, `./mm '["stats",null,5]'`. JS accepts the same inputs.

@@ -92,10 +92,12 @@ test('negative sphere removes center', () => {
   assert.ok(Math.abs(Math.max(...radii) - 1) < 0.01)
 })
 for (const [i, match] of [
-  ...readFileSync('minimesh.md', 'utf8').matchAll(/^\.\/mm '(.*)'$/gm),
+  ...readFileSync('minimesh.md', 'utf8')
+    .split('## Examples')[1]
+    .matchAll(/^```json\n(.*)\n```/gm),
 ].entries()) {
   test('guide example ' + i, () => {
-    const cmds = JSON.parse(match[1])
+    const cmds = JSON.parse(match[1]).commands
     assert.equal(cmds.pop()[0], 'frame')
     const items = apply([], cmds).items
     for (const m of items.filter((o) => o.mode === 'mesh')) {

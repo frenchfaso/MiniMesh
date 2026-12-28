@@ -1,8 +1,12 @@
+import { cellPath, channelPath, projectionMaterial, rectangles } from '../surface/sheets.js'
+import { resolveMaterial } from '../surface/recipe.js'
+import { buildAsset } from '../assets/build.js'
+import { placement } from '../assets/runtime.js'
 import * as T from 'three/webgpu'
 import { instantiate } from '../scene/runtime.js'
 import { bindings } from '../animation/controller.js'
 import { Animation } from '../animation/animation.js'
-import { world, invalidate, studioMap, playback } from './views.js'
+import { world, invalidate, playback, gameAssets } from './views.js'
 import { subdivide, triangles, vec, rot } from '../model/topology.js'
 import { registerPolygons } from './shading.js'
 import { surface } from '../model/field.js'
@@ -29,15 +33,63 @@ export function prepareImages(state, previous) {
   const paths = new Set()
   for (const { items, palette } of state.active ? state.scenes.values() : [state]) {
     for (const m of palette.values()) for (const k of maps) if (m[k]) paths.add(m[k])
-    for (const o of items) if (o.map) paths.add(o.map)
+    for (const o of items) {
+      if (o.map) paths.add(o.map)
+      for (const effect of o.effects ?? []) {
+        if (effect.mask?.mask) paths.add(effect.mask.mask)
+        for (const p of effect.project ?? []) {
+          paths.add(p.image)
+          const spec = projectionMaterial(state.sheets, p)
+          if (spec) for (const k of maps) if (spec[k]) paths.add(spec[k])
+        }
+      }
+    }
   }
   const images = new Map(),
     pending = []
+  const sheets = state.sheets ?? new Map()
+  for (const sheet of sheets.values())
+    for (const path of Object.values(sheet.sources)) paths.add(path)
   for (const path of paths) {
+    if (cellPath(path)) continue
     if (previous.has(path)) images.set(path, previous.get(path))
     else pending.push(decode(path).then((img) => images.set(path, img)))
   }
-  return pending.length ? Promise.all(pending).then(() => images) : images
+  function finish() {
+    for (const [id, sheet] of sheets) {
+      const source = images.get(sheet.path)
+      const prefix = '$' + id + '.'
+      const rects = rectangles(sheet, source.naturalWidth, source.naturalHeight)
+      for (const [channel, path] of Object.entries(sheet.sources)) {
+        const bitmap = images.get(path)
+        if (
+          bitmap.naturalWidth !== source.naturalWidth ||
+          bitmap.naturalHeight !== source.naturalHeight
+        )
+          throw Error(
+            'Atlas ' + id + ' needs matching dimensions. Check ' + channel + ' against color',
+          )
+        images.set(channelPath(prefix + 'full', channel), bitmap)
+        for (const [name, [x, y, w, h]] of rects) {
+          const key = channelPath(prefix + name, channel)
+          if (!paths.has(key)) continue
+          let image = previous.get(key)
+          if (!image || image.sheet !== sheet || previous.get(path) !== bitmap) {
+            image = document.createElement('canvas')
+            image.width = w
+            image.height = h
+            image.getContext('2d').drawImage(bitmap, x, y, w, h, 0, 0, w, h)
+            image.sheet = sheet
+          }
+          images.set(key, image)
+        }
+      }
+    }
+    for (const path of paths)
+      if (!images.has(path)) throw Error('Unknown atlas cell ' + path + '. Query images')
+    return images
+  }
+  return pending.length ? Promise.all(pending).then(finish) : finish()
 }
 
 let current, graph
@@ -46,8 +98,16 @@ export function graphQuery(op, id) {
   if (!graph) throw Error('Name a scene first')
   return graph[op](id)
 }
-export function queryStats(items, id, top) {
-  return geometryStats(items, current?.mounted ?? new Map(), id, top, current?.instances)
+export function queryStats(items, id, top, rest = false) {
+  if (typeof rest !== 'boolean') throw Error('Expected boolean rest')
+  if (rest && current?.instances.length) throw Error('Open the source scene for rest bounds')
+  const cache = rest ? current?.cache : current?.mounted
+  const stats = geometryStats(items, cache ?? new Map(), id, top, current?.instances, rest)
+  return id === undefined ? Object.assign(stats, gameAssets.stats()) : stats
+}
+export function exportAsset(settings) {
+  if (!settings) return current?.asset
+  return buildAsset(current?.surfaces ?? [], settings, current?.context)
 }
 
 function disposeUnused(old, live) {
@@ -59,8 +119,9 @@ function disposeResources(old, live) {
   for (const [key, value] of old) if (live.get(key) !== value) value.dispose()
 }
 
-function compileModel({ items, palette, motion }, images, previous) {
+function compileModel({ items, palette, motion }, images, previous, sheets) {
   const { cache = new Map(), finishes = new Map(), textures = new Map() } = previous ?? {}
+  const recipes = []
   let animation = null
   const next = new Map(),
     groups = new Map(),
@@ -80,11 +141,19 @@ function compileModel({ items, palette, motion }, images, previous) {
   }
   function finish(o, spec) {
     const flat = o.mode === 'mesh' && !o.sub && o.shape !== 'frozen'
-    const key = JSON.stringify([o.mat, flat, spec])
-    if (nextFinishes.has(key)) return nextFinishes.get(key)
+
     const params = { ...spec }
+    if (spec.normalScale !== undefined)
+      params.normalScale = new T.Vector2().setScalar(spec.normalScale)
+    for (const k of ['heightMap', 'bump', 'variation']) delete params[k]
     for (const k of maps)
       if (params[k]) params[k] = texture(params[k], k === 'map' || k === 'emissiveMap')
+    const key = JSON.stringify([
+      o.mat,
+      flat,
+      Object.entries(params).map(([k, v]) => [k, v?.isTexture ? v.uuid : v]),
+    ])
+    if (nextFinishes.has(key)) return nextFinishes.get(key)
     let material = finishes.get(key)
     if (!material || maps.some((k) => params[k] && params[k] !== material[k])) {
       const styled = o.mat || o.map
@@ -93,8 +162,6 @@ function compileModel({ items, palette, motion }, images, previous) {
             color: 0xffffff,
             roughness: 0.5,
             metalness: 0,
-            envMap: studioMap(),
-            envMapIntensity: 0.28,
           }
         : { color: 0xb6b1e6, roughness: 0.52, metalness: 0.08 }
       if (params.emissiveMap) defaults.emissive = 0xffffff
@@ -117,16 +184,28 @@ function compileModel({ items, palette, motion }, images, previous) {
   function reuse(key, nodes) {
     const o = nodes[0],
       mesh = o.mode === 'mesh'
-    const spec = { ...palette.get(o.mat) }
-    if (o.map) spec.map = o.map
-    const mapped = maps.some((k) => spec[k])
+    const raw = { ...palette.get(o.mat) }
+    if (o.map) raw.map = o.map
+    const spec = o.mat || o.map ? resolveMaterial(raw) : {}
+    const auto = !!(
+      o.effects ||
+      spec.heightMap ||
+      spec.bump ||
+      spec.variation ||
+      ['auto', 'triplanar'].includes(o.uv?.[0])
+    )
+    const layerTexture = o.effects?.some(
+      (e) => !e.uv && (e.mask?.mask || (e.layer && maps.some((k) => palette.get(e.layer)?.[k]))),
+    )
+    const mapped =
+      !['auto', 'triplanar'].includes(o.uv?.[0]) && (layerTexture || maps.some((k) => spec[k]))
     const material = finish(o, spec)
     // Polygon transforms are independent of the evaluated cage and UVs.
     // Stage a fresh object so a rejected edit cannot change the live transform.
     const prev = cache.get(key)
     const projection = mapped ? (o.uv ?? ['box']) : null
     const signature = JSON.stringify([
-      mesh ? o.sub : nodes.map(({ mat, map, uv, ...field }) => field),
+      mesh ? o.sub : nodes.map(({ mat, map, uv, effects, ...field }) => field),
       projection,
     ])
     const reusable =
@@ -143,6 +222,18 @@ function compileModel({ items, palette, motion }, images, previous) {
       obj.rotation.copy(rot(o.r))
       obj.scale.copy(vec(o.s))
     }
+    obj.updateMatrix()
+    recipes.push({
+      o,
+      spec: resolveMaterial({
+        color: '#' + material.color.getHexString(),
+        roughness: material.roughness,
+        metalness: material.metalness,
+        ...spec,
+      }),
+      matrix: obj.matrix.toArray(),
+      auto,
+    })
   }
   try {
     for (const o of items) {
@@ -171,6 +262,10 @@ function compileModel({ items, palette, motion }, images, previous) {
   for (const { obj } of next.values()) if (obj) triangles += obj.geometry.index.count / 3
   return {
     animation,
+    context: { recipes, palette, images, sheets },
+    surfaces: animation
+      ? [...animation.rig.meshes.values()]
+      : [...next.values()].map((v) => v.obj).filter(Boolean),
     cache: next,
     finishes: nextFinishes,
     textures: nextTextures,
@@ -192,6 +287,7 @@ function compileModel({ items, palette, motion }, images, previous) {
       }
     },
     dispose(keep) {
+      this.asset?.dispose()
       animation?.rig.dispose()
       disposeUnused(next, keep?.cache ?? new Map())
       disposeResources(nextFinishes, keep?.finishes ?? new Map())
@@ -203,19 +299,28 @@ function compileModel({ items, palette, motion }, images, previous) {
 let release
 export function rebuild(state) {
   const models = new Map(),
-    copies = []
+    copies = [],
+    mounts = []
   let next,
     triangles = 0
   const composed = !!state.nodes?.size
   const instances = []
   function mount(def, parent, path) {
     const copy = models.has(def)
-    if (!copy) models.set(def, compileModel(def, state.images, composed ? null : current))
+    if (!copy)
+      models.set(def, compileModel(def, state.images, composed ? null : current, state.sheets))
     const model = models.get(def)
     triangles += model.triangles
     if (!parent) return
     const mounted = new Map()
     const a = model.mount(parent, copy, mounted)
+    if (def.asset || model.context.recipes.some((p) => p.auto))
+      mounts.push({
+        model,
+        meshes: [...mounted.values()].map((m) => m.obj).filter(Boolean),
+        parent,
+        path,
+      })
     if (path) instances.push({ path, items: def.items, cache: mounted })
     else model.mounted = mounted
     if (copy && a) copies.push(a)
@@ -236,25 +341,47 @@ export function rebuild(state) {
       mount(main)
       if (state.active) next = instantiate(state, () => null)
     }
+    const assets = [...models].filter(
+      ([def, model]) => def.asset || model.context.recipes.some((p) => p.auto),
+    )
+    if (assets.length) return prepare(assets)
   } catch (error) {
     dispose(current)
     throw error
   }
-  const model = models.get(main)
-  playback.leave()
-  world.clear()
-  if (composed) world.add(next.root)
-  else {
-    model.mounted = new Map()
-    model.mount(world, false, model.mounted)
+  return publish([])
+  async function prepare(assets) {
+    const placements = []
+    try {
+      for (const [def, model] of assets)
+        model.asset = await buildAsset(model.surfaces, def.asset ?? { lods: 1 }, model.context)
+      for (const { model, meshes, parent, path } of mounts)
+        placements.push(placement(model.asset, meshes, parent, path))
+    } catch (error) {
+      dispose(current)
+      throw error
+    }
+    return publish(placements)
   }
-  model.instances = instances
-  release?.(model)
-  release = dispose
-  graph = next
-  current = model
-  world.updateMatrixWorld(true)
-  playback.install(next?.actor?.animation ?? model.animation, composed ? next : null)
-  invalidate()
-  return triangles
+  function publish(placements) {
+    const model = models.get(main)
+    playback.leave()
+    world.clear()
+    if (composed) world.add(next.root)
+    else {
+      model.mounted = new Map()
+      model.mount(world, false, model.mounted)
+    }
+    if (model.asset) placements.push(placement(model.asset, model.surfaces, world))
+    gameAssets.install(placements)
+    model.instances = instances
+    release?.(model)
+    release = dispose
+    graph = next
+    current = model
+    world.updateMatrixWorld(true)
+    playback.install(next?.actor?.animation ?? model.animation, composed ? next : null)
+    invalidate()
+    return triangles
+  }
 }

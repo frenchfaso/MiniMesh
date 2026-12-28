@@ -256,7 +256,7 @@ test('history and recipe replay include motion, unrig preserves parts, clear res
   assert.deepEqual(h.state.motion, [])
 })
 
-test('WebMCP motion examples compile, queries are routed and playback runs alone', async () => {
+test('WebMCP motion examples compile, queries are routed and playback batches in preview', async () => {
   for (const topic of ['animation', 'ik', 'deformation']) {
     const { commands } = JSON.parse(
       createHelp(guide).read(topic).split('```json')[1].split('```')[0],
@@ -275,7 +275,7 @@ test('WebMCP motion examples compile, queries are routed and playback runs alone
   v.execute({ commands: [['sheet', 'A', 4, 'front']] })
   assert.deepEqual(seen[1], ['sheet', 'A', 4, 'front'])
   assert.throws(() => checkBatch([['play', 'A']]), /mm_view/)
-  assert.throws(() => checkBatch([['pause'], ['stop']], true), /alone/)
+  assert.doesNotThrow(() => checkBatch([['pause'], ['stop']], true))
 })
 
 const motion = [

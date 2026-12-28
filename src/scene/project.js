@@ -1,10 +1,22 @@
+import { addSheet } from '../surface/sheets.js'
+import { assetOptions } from '../assets/options.js'
 import { apply } from '../model/model.js'
 import { appendRecipe, commandError } from '../api/commands.js'
 import { check, identifier, triple } from '../animation/schema.js'
 import { addComponent } from './nodes.js'
 
 const empty = () => ({ items: [], palette: new Map(), motion: [], nodes: new Map() })
-const ops = new Set(['scene', 'unload', 'instance', 'node', 'add', 'on', 'remove'])
+const ops = new Set([
+  'atlas',
+  'asset',
+  'scene',
+  'unload',
+  'instance',
+  'node',
+  'add',
+  'on',
+  'remove',
+])
 function editGraph(nodes, scenes, [op, id, a, b, c]) {
   const get = (key) => {
     check(nodes.has(key), 'Unknown node ' + key)
@@ -58,11 +70,13 @@ function editGraph(nodes, scenes, [op, id, a, b, c]) {
 // are copied. Recipe replay keeps scene switches in the original order.
 export function editProject(state, edits, indices) {
   const scenes = new Map(state.scenes)
+  const sheets = new Map(state.sheets)
   let active = state.active,
     model = scenes.get(active) ?? {
       items: state.items,
       palette: state.palette,
       motion: state.motion,
+      asset: state.asset,
       nodes: new Map(),
     }
   let recipe = state.recipe.slice()
@@ -79,19 +93,32 @@ export function editProject(state, edits, indices) {
       let j = i + 1
       while (j < edits.length && !ops.has(edits[j][0])) j++
       const commands = edits.slice(i, j)
-      const result = apply(model.items, commands, model.palette, indices.slice(i, j), model.motion)
+      const result = apply(
+        model.items,
+        commands,
+        model.palette,
+        indices.slice(i, j),
+        model.motion,
+        sheets,
+      )
       if (commands.some((c) => c[0] === 'clear')) {
         active = undefined
         scenes.clear()
+        sheets.clear()
         model = empty()
       }
       recipe = appendRecipe({ items: model.items, recipe }, commands)
-      save({ ...result, nodes: model.nodes })
+      save({ ...result, nodes: model.nodes, asset: model.asset })
       i = j
       continue
     }
     try {
-      if (op === 'scene') {
+      if (op === 'atlas') addSheet(sheets, row)
+      else if (op === 'asset') {
+        if (id !== null)
+          check(!model.nodes.size, 'Use asset on the source model, before instancing')
+        save({ ...model, asset: id === null ? undefined : assetOptions(id) })
+      } else if (op === 'scene') {
         check(identifier(id), 'Invalid scene name')
         if (active) model = scenes.get(id) ?? empty()
         active = id
@@ -105,6 +132,8 @@ export function editProject(state, edits, indices) {
         check(active, 'Name the scene first')
         if (model.nodes === state.scenes?.get(active)?.nodes)
           save({ ...model, nodes: structuredClone(model.nodes) })
+        if (model.asset && (op === 'node' || op === 'instance'))
+          throw Error('Use asset on a model scene. Start a new scene for instances')
         editGraph(model.nodes, scenes, row)
         if (op === 'instance') {
           const seen = new Set()
@@ -123,5 +152,5 @@ export function editProject(state, edits, indices) {
     }
     i++
   }
-  return { ...model, active, scenes, recipe }
+  return { ...model, active, scenes, recipe, sheets }
 }

@@ -2,7 +2,11 @@ import { Float32BufferAttribute, Vector3 } from 'three'
 
 // Bake the UV transform into the exported mesh. Split only mapping seams,
 // keeping the original smooth normals and the editable cage intact.
-export function projectUV(geometry, [mode, repeat, offset, degrees] = ['box', [1, 1], [0, 0], 0]) {
+export function projectUV(
+  geometry,
+  [mode, repeat, offset, degrees] = ['box', [1, 1], [0, 0], 0],
+  corners = false,
+) {
   geometry.computeBoundingBox()
   const { min, max } = geometry.boundingBox
   const size = max.clone().sub(min)
@@ -57,19 +61,23 @@ export function projectUV(geometry, [mode, repeat, offset, degrees] = ['box', [1
     for (let j = 0; j < 3; j++) {
       const index = indices[i + j],
         [u, v] = uv[j]
+      const x = (u * cos - v * sin + 0.5) * repeat[0] + offset[0],
+        y = (u * sin + v * cos + 0.5) * repeat[1] + offset[1]
+      if (corners) {
+        coords.push(x, y)
+        continue
+      }
       const key = index + ':' + u + ':' + v
       if (!remap.has(key)) {
         remap.set(key, vertices.length / 3)
         vertices.push(...points[j].toArray())
         normals.push(normal.getX(index), normal.getY(index), normal.getZ(index))
-        coords.push(
-          (u * cos - v * sin + 0.5) * repeat[0] + offset[0],
-          (u * sin + v * cos + 0.5) * repeat[1] + offset[1],
-        )
+        coords.push(x, y)
       }
       faces.push(remap.get(key))
     }
   }
+  if (corners) return Float32Array.from(coords)
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(coords, 2))

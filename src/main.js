@@ -1,14 +1,21 @@
+import { cellPath, compactRecipe } from './surface/sheets.js'
+import { checkSurfaces } from './surface/check.js'
+import { setupImport, imagePath, inventory, registerImage } from './viewport/images.js'
 import { playbackOps } from './animation/schema.js'
 import { inspectGamepads } from './viewport/gamepads.js'
 import { inspectMotion } from './animation/inspect.js'
 import { exportScene } from './animation/bake.js'
 import { createHistory } from './model/history.js'
-import { checkBatch, createHelp, isDisplay } from './api/commands.js'
+import { checkBatch, createHelp, previewBatch, isPreview, isDisplay } from './api/commands.js'
 import { registerWebMCP } from './api/webmcp.js'
 import guide from '../docs/minimesh.md?raw'
 import {
+  invalidate,
+  gameAssets,
   playback,
   refState,
+  projectionView,
+  setLight,
   prepareDisplay,
   setup,
   frame,
@@ -20,7 +27,7 @@ import {
   world,
 } from './viewport/views.js'
 import { describeMaterials, texturePaths } from './model/materials.js'
-import { prepareImages, queryStats, rebuild, graphQuery } from './viewport/objects.js'
+import { prepareImages, queryStats, rebuild, graphQuery, exportAsset } from './viewport/objects.js'
 import { catalog } from './scene/nodes.js'
 import { editProject } from './scene/project.js'
 import { inspect } from './model/model.js'
@@ -29,17 +36,25 @@ const help = createHelp(guide)
 let webmcp = null
 const history = createHistory(rebuild)
 
-async function exportModel(binaryFormat) {
+async function exportModel(binaryFormat, settings, file = false) {
   if (history.state.nodes?.size)
     throw Error('Export a model scene as glTF or save the complete project as recipe')
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
-  const buf = await exportScene(
-    new GLTFExporter(),
-    world,
-    playback.animation?.rig.source,
-    history.state.motion,
-    binaryFormat,
-  )
+  const asset = await exportAsset(settings)
+  let buf
+  try {
+    buf = await exportScene(
+      new GLTFExporter(),
+      world,
+      playback.animation?.rig.source,
+      history.state.motion,
+      binaryFormat,
+      asset,
+    )
+  } finally {
+    if (settings) asset?.dispose()
+  }
+  if (file) return { data: buf, triangles: asset?.triangles, textures: asset?.textures }
   if (!binaryFormat) return buf
   const bytes = new Uint8Array(buf)
   let binary = ''
@@ -57,6 +72,17 @@ function command(msg, assets) {
   if (msg === 'animation' || msg === 'rig') return inspectMotion(playback.animation, msg)
   if (msg === 'help') return help.read()
   if (msg === 'start') return help.start(command('status'), state.items, playback.animation?.clips)
+  if (msg === 'check') return checkSurfaces(state)
+  if (msg === 'images')
+    return inventory().then((files) =>
+      files.concat(
+        Array.from(state.sheets ?? [], ([id, s]) => ({
+          id: '$' + id + '.full',
+          cells: [...s.cells.keys()],
+          channels: Object.keys(s.sources),
+        })),
+      ),
+    )
   if (msg === 'refs') return structuredClone(refState())
   if (msg === 'materials') return describeMaterials(state.items, state.palette)
   if (msg === 'list') return inspect(state.items)
@@ -65,12 +91,13 @@ function command(msg, assets) {
     return {
       ...status(),
       ...history.stats(),
+      ...gameAssets.summary(),
       ...history.counts(),
       webmcp: webmcp?.api ?? null,
       ...(playback.animation && { clips: playback.animation.clips.size }),
       ...((playback.animation || state.nodes?.size) && { playback: playback.info() }),
     }
-  if (msg === 'recipe') return [['clear'], ...structuredClone(state.recipe)]
+  if (msg === 'recipe') return compactRecipe(state.recipe)
   if (msg === 'glb' || msg === 'gltf') return exportModel(msg === 'glb')
   if (msg === 'undo' || msg === 'redo') return history.step(msg)
   if (msg === 'reset') {
@@ -83,6 +110,30 @@ function command(msg, assets) {
   }
   if (!Array.isArray(msg) || !msg.length) throw Error('Expected tuple or batch')
   const [op, ...args] = msg
+  if (
+    Array.isArray(op) &&
+    (msg.some(isPreview) || msg.slice(0, -1).some((c) => c?.[0] === 'frame'))
+  )
+    return previewBatch(msg, (tuple) => command(tuple, assets))
+  if (op === 'file' && (args[0] === 'glb' || args[0] === 'gltf'))
+    return exportModel(args[0] === 'glb', args[1], true)
+  if (op === 'glb' || op === 'gltf') {
+    if (args.length !== 1) throw Error('Expected export options')
+    return exportModel(op === 'glb', args[0])
+  }
+  if (op === 'image' || op === 'light') {
+    checkBatch([msg], true)
+    const resolve = (path) => assets?.find((a) => a.name === path)?.data ?? imagePath(path)
+    return op === 'image'
+      ? registerImage(args[0], resolve(args[1]))
+      : setLight(resolve(args[0]), args[0], args[1])
+  }
+  if (op === 'lod') {
+    checkBatch([msg], true)
+    gameAssets.preview(args[0])
+    invalidate()
+    return 'ok'
+  }
   if (
     ['animation', 'rig', 'pose', 'weights', 'diagnostics'].includes(op) &&
     (args.length === 0 ||
@@ -100,7 +151,8 @@ function command(msg, assets) {
   if (op === 'tree' || op === 'components') return graphQuery(op, args[0])
   if (op === 'help') return help.read(args[0])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
-  if (op === 'stats') return queryStats(state.items, args[0] ?? undefined, args[1])
+  if (op === 'stats')
+    return queryStats(state.items, args[0] ?? undefined, args[1] ?? undefined, args[2])
   if (op === 'get') return structuredClone(inspect(state.items, ...args))
   if (['view', 'guides', 'camera', 'reset'].includes(op)) checkBatch([msg], true)
   if (op === 'reset') return command('reset')
@@ -135,23 +187,28 @@ function command(msg, assets) {
       editIndices.push(i)
     }
   })
-  if (assets?.length)
-    for (const c of edits)
-      texturePaths(c, (path) => assets.find((a) => a.name === path)?.data ?? path)
-  const pending = edits.length ? editProject(state, edits, editIndices) : null
-  const images = pending && prepareImages(pending, state.images)
-  function commit(loaded, show) {
-    if (pending) history.commit({ ...pending, images: loaded })
-    show?.()
-    if (fit) frame(margin)
-    return history.stats()
+  const resolve = (path) => assets?.find((a) => a.name === path)?.data ?? imagePath(path)
+  for (const c of display) if (c[0] === 'ref' && typeof c[2] === 'string') c[2] = resolve(c[2])
+  function stage(show) {
+    for (const c of edits) {
+      if (c[0] === 'project' && Array.isArray(c[2]))
+        c[2] = c[2].map((key) => (typeof key === 'string' ? projectionView(key, show?.draft) : key))
+      texturePaths(c, (p) => (cellPath(p) ? p : resolve(p)))
+    }
+    const pending = edits.length ? editProject(state, edits, editIndices) : null
+    const images = pending && prepareImages(pending, state.images)
+    function commit(loaded) {
+      const result = pending && history.commit({ ...pending, images: loaded })
+      function finish() {
+        show?.()
+        if (fit) frame(margin)
+        return { ...history.stats(), ...gameAssets.summary() }
+      }
+      return result instanceof Promise ? result.then(finish) : finish()
+    }
+    return images instanceof Promise ? images.then(commit) : commit(images)
   }
-  if (display.length || images instanceof Promise)
-    return Promise.all([
-      images,
-      display.length ? prepareDisplay(display, assets, displayIndices) : null,
-    ]).then(([loaded, show]) => commit(loaded, show))
-  return commit(images)
+  return display.length ? prepareDisplay(display, assets, displayIndices).then(stage) : stage()
 }
 
 function painted() {
@@ -168,6 +225,7 @@ function painted() {
 }
 async function boot() {
   await setup()
+  setupImport()
   let queued = null
   function dispatch(msg, assets) {
     const job = queued ? queued.then(() => command(msg, assets)) : command(msg, assets)

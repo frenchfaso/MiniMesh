@@ -3,7 +3,14 @@ export { isDisplay } from '../api/commands.js'
 import { Vector3 } from 'three'
 
 // Screen right and screen up as signed world axes. Left looks down +X.
-const planes = { front: [0, 1, 1], top: [0, 2, -1], left: [2, 1, 1] }
+const planes = {
+  front: [0, 1, 1],
+  top: [0, 2, -1],
+  left: [2, 1, 1],
+  back: [0, 1, 1, -1],
+  right: [2, 1, 1, -1],
+  bottom: [0, 2, 1],
+}
 const vector = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite)
 const positive = (x) => Number.isFinite(x) && x > 0
 const alpha = (x) => Number.isFinite(x) && x >= 0 && x <= 1
@@ -11,8 +18,8 @@ const viewNames = ['perspective', 'front', 'top', 'left']
 export const defaultStyle = () => ({ mode: 'solid', opacity: 1 })
 
 export function planePoint(key, u, v) {
-  const [x, y, sign] = planes[key]
-  return new Vector3().setComponent(x, u).setComponent(y, sign * v)
+  const [x, y, sign, horizontal = 1] = planes[key]
+  return new Vector3().setComponent(x, horizontal * u).setComponent(y, sign * v)
 }
 
 export async function decode(src) {
@@ -107,9 +114,9 @@ function fitRefs(draft, margin = 1.1) {
   for (const v of draft.slice(1)) {
     if (!v.ref) continue
     const { height, crop, center } = v.ref.options
-    const [x, y, sign] = planes[v.key]
+    const [x, y, sign, horizontal = 1] = planes[v.key]
     const width = (height * crop[2]) / crop[3]
-    bounds[x].push(center[0] - width / 2, center[0] + width / 2)
+    bounds[x].push(horizontal * center[0] - width / 2, horizontal * center[0] + width / 2)
     bounds[y].push(sign * center[1] - height / 2, sign * center[1] + height / 2)
   }
   if (!bounds.some((a) => a.length)) throw Error('No references to frame')
@@ -162,11 +169,10 @@ export async function planDisplay(views, commands, assets = [], load = decode, i
         validateOrtho(draft)
         continue
       }
-      const targets = selected(
-        draft,
-        op === 'ortho' ? 'ortho' : key,
-        op === 'shade' || op === 'overlay',
-      )
+      const targets =
+        op === 'ref' && ['back', 'right', 'bottom'].includes(key)
+          ? draft.filter((v) => v.key === key)
+          : selected(draft, op === 'ortho' ? 'ortho' : key, op === 'shade' || op === 'overlay')
       for (const v of targets) {
         if (op === 'ref') {
           if (arg === null) {
@@ -176,7 +182,10 @@ export async function planDisplay(views, commands, assets = [], load = decode, i
           if (typeof arg === 'object' && !Array.isArray(arg)) {
             if (!v.ref && key === 'ortho') continue
             if (!v.ref) throw Error('No reference in ' + v.key)
-            v.ref = reference(v.ref.img, v.ref.source, { ...v.ref.options, ...arg })
+            v.ref = {
+              ...reference(v.ref.img, v.ref.source, { ...v.ref.options, ...arg }),
+              path: v.ref.path,
+            }
             continue
           }
           if (typeof arg !== 'string' || !arg) throw Error('Expected bitmap path, patch or null')
@@ -189,9 +198,23 @@ export async function planDisplay(views, commands, assets = [], load = decode, i
             opacity: c ?? 0.5,
             ...d,
           })
+          v.ref.path = asset?.data ?? arg
         } else if (op === 'shade') {
-          if (!['solid', 'clay', 'wireframe', 'xray'].includes(arg))
-            throw Error('Expected solid, clay, wireframe or xray')
+          if (
+            ![
+              'solid',
+              'clay',
+              'wireframe',
+              'xray',
+              'albedo',
+              'normal',
+              'roughness',
+              'metalness',
+              'ao',
+              'uv',
+            ].includes(arg)
+          )
+            throw Error('Unknown shading mode. See help view')
           const opacity = b ?? (arg === 'xray' ? 0.32 : 1)
           if (!alpha(opacity) || (['solid', 'clay'].includes(arg) && opacity !== 1))
             throw Error('Invalid shading opacity')

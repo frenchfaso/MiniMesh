@@ -1,3 +1,4 @@
+import { assetOptions, maxLevels } from '../assets/options.js'
 import { checkBatch, createHelp, isDisplay } from './commands.js'
 
 const tupleList = (description) => ({
@@ -24,22 +25,32 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 60000)
 }
 
-async function exportFile(run, save, { format, name = 'MiniMesh' }) {
+async function exportFile(run, save, { format, name = 'MiniMesh', triangles, lods, textures }) {
   if (!['glb', 'gltf', 'recipe'].includes(format)) throw Error('Unknown format')
   if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(name))
     throw Error('Use a filename stem with letters, digits, _ or -')
   const file = name + '.' + (format === 'recipe' ? 'json' : format)
-  const data = await run(format)
-  const blob =
-    format === 'glb'
-      ? new Blob([Uint8Array.from(atob(data.glb), (c) => c.charCodeAt(0))], {
-          type: 'model/gltf-binary',
-        })
-      : new Blob([JSON.stringify(data)], {
-          type: format === 'recipe' ? 'application/json' : 'model/gltf+json',
-        })
+  const custom = triangles !== undefined || lods !== undefined || textures !== undefined
+  if (custom && format === 'recipe')
+    throw Error('Use asset to save optimization settings in a recipe')
+  const options = custom ? assetOptions({ triangles, lods, textures }) : undefined
+  const output =
+    format === 'recipe' ? { data: await run('recipe') } : await run(['file', format, options])
+  const binary = format === 'glb'
+  const blob = new Blob([binary ? output.data : JSON.stringify(output.data)], {
+    type: binary
+      ? 'model/gltf-binary'
+      : format === 'recipe'
+        ? 'application/json'
+        : 'model/gltf+json',
+  })
   await save(file, blob)
-  return { downloadRequested: file, bytes: blob.size }
+  return {
+    downloadRequested: file,
+    bytes: blob.size,
+    ...(output.textures && { textures: output.textures }),
+    ...(output.triangles && { triangles: output.triangles }),
+  }
 }
 
 export function toolsFor(run, guide, save = download) {
@@ -48,6 +59,8 @@ export function toolsFor(run, guide, save = download) {
     op,
     id,
     top,
+    rest,
+    inline,
     kind,
     ids,
     topic = 'start',
@@ -69,8 +82,12 @@ export function toolsFor(run, guide, save = download) {
       return { ...(await run('start')), guide: section }
     }
     if (op === 'help') return help.read(topic)
+    if (op === 'images' || op === 'check') return run(op)
     if (op === 'materials') return run(['materials', id])
-    if (op === 'stats') return run(['stats', id, top])
+    if (op === 'stats') {
+      if (rest !== undefined && typeof rest !== 'boolean') throw Error('Expected boolean rest')
+      return run(rest ? ['stats', id, top, true] : ['stats', id, top])
+    }
     if (op === 'get') {
       if (typeof id !== 'string' || !id) throw Error('Expected id')
       if (kind !== undefined && !['vertex', 'edge', 'face'].includes(kind))
@@ -82,13 +99,21 @@ export function toolsFor(run, guide, save = download) {
         throw Error('Expected kind and row indices')
       return run(['get', id, kind, ids])
     }
-    if (!['status', 'list', 'refs', 'recipe'].includes(op)) throw Error('Unknown query')
+    if (op === 'recipe') {
+      const recipe = await run(op)
+      if (inline === true || JSON.stringify(recipe).length <= 16384) return recipe
+      return {
+        tuples: recipe.length,
+        hint: 'Use mm_export with format recipe. For the full batch set inline:true (may include base64).',
+      }
+    }
+    if (!['status', 'list', 'refs'].includes(op)) throw Error('Unknown query')
     return run(op)
   }
   return [
     tool(
       'mm_exec',
-      'Model, animate or compose scenes atomically. Bare shapes fuse. Use mesh for parts. See help techniques or scenes. Screenshot this tab after edits.',
+      'Model, animate or compose scenes atomically. Bare shapes fuse. Use mesh for parts. Help: techniques, pbr (map sets), textures or scenes. Screenshot this tab after edits.',
       {
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
       },
@@ -119,6 +144,8 @@ export function toolsFor(run, guide, save = download) {
           'get',
           'stats',
           'materials',
+          'images',
+          'check',
           'refs',
           'animation',
           'rig',
@@ -145,6 +172,8 @@ export function toolsFor(run, guide, save = download) {
           description:
             'Required for get, weights and components. Optional node type for nodes or path for tree.',
         },
+        inline: { type: 'boolean', description: 'Allow large recipe replies.' },
+        rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
         top: { type: 'integer', minimum: 1, maximum: 256, description: 'Stats by triangles.' },
         kind: choices('vertex', 'edge', 'face'),
         ids: {
@@ -172,7 +201,7 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_view',
-      'Preview only. Send view, camera, guides, reset or playback alone. See help view, refs, playback or controller.',
+      'Batch preview changes in order, e.g. camera + seek. See view, refs, playback or controller.',
       {
         commands: tupleList(
           '[["controller"]] for Play Mode or [["shade","all","clay"],["overlay","all",true]].',
@@ -189,9 +218,21 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_export',
-      'Download animated GLB/glTF or editable recipe JSON. Omit extension. Verify download.',
+      'Download GLB/glTF or recipe. Inherit asset settings or override once with triangles, textures or explicit lods. See help export. Verify download.',
       {
         format: choices('glb', 'gltf', 'recipe'),
+        textures: {
+          type: 'integer',
+          enum: [128, 256, 512, 1024, 2048],
+          description: 'Bake PBR atlas, size in pixels.',
+        },
+        triangles: { type: 'integer', minimum: 1, description: 'Whole model LOD0 cap.' },
+        lods: {
+          type: 'integer',
+          minimum: 1,
+          maximum: maxLevels,
+          description: 'Only if requested. Total levels including LOD0. Default 1.',
+        },
         name: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,80}$' },
       },
       ['format'],

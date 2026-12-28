@@ -1,21 +1,76 @@
+import { localURL } from './images.js'
+import { inspectionMap } from './inspection.js'
+import { createAssets } from '../assets/runtime.js'
 import { createPlayback } from './playback.js'
 import * as T from 'three/webgpu'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { drawView } from './shading.js'
 import { navigation } from './navigation.js'
-import { defaultStyle, paintBitmap, planDisplay } from './references.js'
+import { defaultStyle, paintBitmap, planDisplay, planePoint } from './references.js'
 import { vec } from '../model/topology.js'
 const stage = document.querySelector('main'),
   views = [],
   colors = ['#fa7684', '#68d7aa', '#749fff']
 export const scene = new T.Scene(),
   world = new T.Group()
+export const gameAssets = createAssets()
 export const playback = createPlayback(stage, views, invalidate)
 const sun = new T.DirectionalLight(0xfffaff, 2.1),
   rim = new T.DirectionalLight(0xb1aaff, 2.5)
 sun.position.set(4, 8, 6)
 rim.position.set(-6, 3, -4)
-scene.add(world, sun, rim, new T.HemisphereLight(0xfafaff, 0x9996c7, 1.55))
+const sky = new T.HemisphereLight(0xfafaff, 0x9996c7, 1.55)
+scene.add(world, sun, rim, sky)
+let lightName = 'studio',
+  customLight,
+  customPath,
+  inspection,
+  yaw = 0
+const lightingPresets = {
+  studio: [2.1, 2.5, 1.55, 0.28, [4, 8, 6]],
+  outdoor: [3.4, 0.4, 1.8, 0.4, [7, 9, -2]],
+  soft: [0.6, 0.6, 1.35, 0.8, [-4, 7, 5]],
+  hard: [4, 0.15, 0.25, 0.18, [-6, 3, 4]],
+}
+export async function setLight(path, label, degrees = 0) {
+  if (typeof path !== 'string') throw Error('Expected a lighting preset or Radiance HDR')
+  let env, settings
+  if (Object.hasOwn(lightingPresets, path)) {
+    settings = lightingPresets[path]
+    env = studioMap()
+  } else if (path === 'inspect') {
+    env = inspection ??= inspectionMap()
+    settings = [0, 0, 0, 1, [4, 8, 6]]
+  } else {
+    if (!/\.hdr$/i.test(path) && !path.startsWith('data:application/octet-stream;base64,'))
+      throw Error('Use inspect, studio, outdoor, soft, hard or a .hdr file')
+    if (customPath === path) env = customLight
+    else {
+      const { HDRLoader } = await import('three/addons/loaders/HDRLoader.js')
+      env = await new HDRLoader().loadAsync(path.startsWith('data:') ? path : localURL(path))
+      env.mapping = T.EquirectangularReflectionMapping
+    }
+    settings = [0, 0, 0, 1, [4, 8, 6]]
+  }
+  if (customLight !== env) customLight?.dispose()
+  customLight = Object.hasOwn(lightingPresets, path) || path === 'inspect' ? null : env
+  customPath = customLight ? path : null
+  scene.environment = env
+  yaw = degrees % 360
+  scene.environmentRotation.y = T.MathUtils.degToRad(yaw)
+  const [a, b, c, intensity, position] = settings
+  sun.intensity = a
+  rim.intensity = b
+  sky.intensity = c
+  scene.environmentIntensity = intensity
+  sun.position
+    .fromArray(position)
+    .applyAxisAngle(new T.Vector3(0, 1, 0), scene.environmentRotation.y)
+  rim.position.set(-6, 3, -4).applyAxisAngle(new T.Vector3(0, 1, 0), scene.environmentRotation.y)
+  lightName = label.startsWith('data:') ? 'hdr' : label
+  invalidate()
+  return 'ok'
+}
 let refreshControls,
   renderer,
   scheduled = false,
@@ -159,13 +214,37 @@ export function status() {
   return {
     backend: renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2',
     view: current,
+    light: lightName,
+    ...(yaw && { yaw }),
     grid,
     axes,
   }
 }
+// Opposite sides are calibration slots for projection, not extra viewports.
+const opposite = ['back', 'right', 'bottom'].map((key) => ({
+  key,
+  el: { hidden: true },
+  target: new T.Vector3(),
+  camera: { zoom: 1 },
+  span: 9,
+  style: defaultStyle(),
+}))
+export function projectionView(key, draft = [...views, ...opposite]) {
+  const ref = draft.find((v) => v.key === key)?.ref
+  if (!ref) throw Error('Set ref for ' + key + ' before project')
+  const { center, crop, height, flip } = ref.options
+  return {
+    view: key,
+    image: ref.path,
+    at: planePoint(key, ...center).toArray(),
+    crop,
+    size: height,
+    flip,
+  }
+}
 export function refState() {
   return Object.fromEntries(
-    views.map((v) => [
+    [...views, ...opposite.filter((v) => v.ref)].map((v) => [
       v.key,
       {
         ...v.style,
@@ -182,9 +261,10 @@ export function refState() {
 }
 
 export async function prepareDisplay(commands, assets, indices) {
-  const next = await planDisplay(views, commands, assets, undefined, indices)
-  return () => {
-    views.forEach((v, i) => {
+  const slots = [...views, ...opposite]
+  const next = await planDisplay(slots, commands, assets, undefined, indices)
+  const show = () => {
+    slots.forEach((v, i) => {
       const { ref, style, center, height } = next[i]
       v.ref = ref
       v.style = style
@@ -198,19 +278,29 @@ export async function prepareDisplay(commands, assets, indices) {
     refreshControls()
     invalidate()
   }
+  show.draft = next
+  return show
 }
 
+// A frame can run after layout changes but before ResizeObserver fires.
+// Never mix the new view offsets with a drawing buffer of the previous size.
+let stageWidth, stageHeight
 function render() {
   scheduled = false
   if (!renderer) return
+  if (stageWidth !== stage.clientWidth || stageHeight !== stage.clientHeight) resize()
+  if (!stageWidth || !stageHeight) return
   playback.begin()
+  gameAssets.draw(views.find((v) => !v.el.hidden).camera, renderViews)
+}
+function renderViews() {
   renderer.setScissorTest(false)
   renderer.clear()
   renderer.setScissorTest(true)
   if (playback.drawSheet(renderer, scene, world)) return
   for (const v of views) {
     const { el, camera, w, h } = v
-    if (el.hidden) continue
+    if (el.hidden || w <= 0 || h <= 0) continue
     camera.updateMatrixWorld()
     guide(v)
     // Three r188 uses the upper left on both WebGPU and WebGL2.
@@ -228,12 +318,15 @@ export function invalidate() {
   }
 }
 function resize() {
-  renderer.setSize(stage.clientWidth, stage.clientHeight, false)
+  stageWidth = stage.clientWidth
+  stageHeight = stage.clientHeight
+  renderer.setSize(stageWidth, stageHeight, false)
+  renderer.setScissor(0, 0, stageWidth, stageHeight)
   for (const v of views) {
     const { el, ctx, camera, span } = v
     if (el.hidden) continue
-    const w = (v.w = Math.min(el.clientWidth, stage.clientWidth - el.offsetLeft)),
-      h = (v.h = Math.min(el.clientHeight, stage.clientHeight - el.offsetTop))
+    const w = (v.w = Math.min(el.clientWidth, stageWidth - el.offsetLeft)),
+      h = (v.h = Math.min(el.clientHeight, stageHeight - el.offsetTop))
     const ratio = renderer.getPixelRatio()
     ctx.canvas.width = w * ratio
     ctx.canvas.height = h * ratio
@@ -384,6 +477,7 @@ export async function setup() {
   renderer = r
   r.toneMapping = T.NeutralToneMapping
   r.autoClear = false
+  await setLight('studio', 'studio')
   r.setPixelRatio(Math.min(2, devicePixelRatio))
   reset()
   refreshControls = navigation(stage, views, {

@@ -134,7 +134,8 @@ export function freezeGroup(fields, id) {
       s: [1, 1, 1],
       r: [0, 0, 0],
     }
-    for (const k of ['mat', 'map', 'uv']) if (fields[0][k] !== undefined) result[k] = fields[0][k]
+    for (const k of ['mat', 'map', 'uv', 'effects'])
+      if (fields[0][k] !== undefined) result[k] = fields[0][k]
     return result
   } finally {
     geometry.dispose()

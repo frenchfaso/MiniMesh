@@ -1,3 +1,4 @@
+import { rectangles, compactRecipe } from '../src/surface/sheets.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
@@ -280,4 +281,104 @@ test('clear respects earlier edits in the batch and removes prior scene definiti
   assert.equal(next.active, undefined)
   assert.deepEqual(edit(next.recipe).items, next.items)
   assert.deepEqual(state.items[0].p, [0, 0, 0])
+})
+
+test('atlas grids and pixel crops survive scene switches, clear, history and recipe replay', () => {
+  const history = createHistory(() => 0)
+  const model = edit([
+    ['atlas', 'kit', 'sheet.png', 2, ['orange', null, 'vent', 'mark']],
+    ['scene', 'A'],
+    ['mesh', 'a', 'box'],
+    ['map', 'a', '$kit.orange'],
+    ['scene', 'B'],
+    ['atlas', 'extras', 'sheet.png', { bolt: [1, 3, 7, 5] }],
+  ])
+  history.commit(model)
+  assert.deepEqual(
+    [...rectangles(model.sheets.get('kit'), 21, 10)],
+    [
+      ['orange', [0, 0, 11, 5]],
+      ['vent', [0, 5, 11, 5]],
+      ['mark', [11, 5, 10, 5]],
+    ],
+  )
+  assert.throws(() => rectangles(model.sheets.get('extras'), 7, 10), /outside/)
+  assert.deepEqual(edit(compactRecipe(model.recipe)).sheets, model.sheets)
+  assert.throws(() => edit([['atlas', 'kit', 'other']], model), /unique/)
+  assert.throws(() => edit([['atlas', 'a', 's', 2, ['x', 'x']]]), /duplicate/)
+  assert.throws(() => edit([['atlas', 'a', 's', 2, ['x']]]), /complete/)
+  history.commit(edit([['clear']], model))
+  assert.equal(history.state.sheets.size, 0)
+  history.step('undo')
+  assert.equal(history.state.sheets.size, 2)
+})
+
+test('old recipes embed repeated bitmap data once across materials, masks, atlases and projects', () => {
+  const path = 'data:image/png;base64,abc'
+  const source = edit([
+    ['atlas', 'img1', path, { logo: [0, 0, 2, 2] }],
+    ['mesh', 'part', 'box'],
+    ['mat', 'base', { map: path, orm: path }],
+    ['layer', 'part', 'base', { mask: path }],
+    ['map', 'part', path],
+    ['project', 'part', [{ view: 'front', image: path }]],
+  ])
+  const recipe = compactRecipe(source.recipe)
+  assert.equal(JSON.stringify(recipe).split(path).length, 2)
+  assert.equal(source.palette.get('base').map, path)
+  const restored = edit(recipe)
+  assert.equal(restored.sheets.get('img1').path, path)
+  assert.equal(restored.palette.get('base').map, '$img2.full')
+  assert.deepEqual(compactRecipe(restored.recipe), recipe)
+})
+
+test('PBR guide cells share channels across paint, layers, projections and recipe replay', async () => {
+  const [, query] = toolsFor((msg) => msg, guide)
+  const text = await query.execute({ op: 'help', topic: 'pbr' })
+  const { commands } = JSON.parse(text.split('```json')[1].split('```')[0])
+  const state = edit([
+    ['mesh', 'shell', 'box'],
+    ...commands,
+    ['scene', 'first'],
+    ['scene', 'second'],
+    ['mesh', 'arm', 'box'],
+    ['layer', 'arm', '$kit.stripe', {}],
+  ])
+  assert.equal(
+    state.scenes.get('first').palette.get('$kit.paint').roughnessMap,
+    '$kit.paint.roughness',
+  )
+  assert.deepEqual(state.palette.get('$kit.stripe'), {
+    map: '$kit.stripe',
+    normalMap: '$kit.stripe.normal',
+    roughnessMap: '$kit.stripe.roughness',
+    metalnessMap: '$kit.stripe.metalness',
+    normalScale: 0.65,
+  })
+  const replay = edit(compactRecipe(state.recipe))
+  assert.deepEqual(replay.palette, state.palette)
+  assert.deepEqual(replay.sheets, state.sheets)
+  for (const bad of [
+    { metalness: 'm' },
+    { color: 'c', normal: 1 },
+    { color: 'c', wrong: 'z' },
+    { color: 'c', normalScale: 1 },
+  ])
+    assert.throws(() => edit([['atlas', 'a', bad]]), /#1/)
+  assert.throws(() => edit([['paint', 'arm', '$kit.unknown']], state), /Unknown material/)
+})
+
+test('PBR shorthand resets old properties and disk paths compact once per bitmap', () => {
+  const path = 'data:image/png;base64,abc'
+  const state = edit([
+    ['mat', 'metal', '#aa0000', 0.25, 1],
+    ['pbr', 'metal', path, null, 'r', 0],
+    ['atlas', 'kit', { color: path, normal: 'n' }],
+  ])
+  assert.deepEqual(state.palette.get('metal'), { map: path, roughnessMap: 'r', metalness: 0 })
+  const recipe = compactRecipe(state.recipe)
+  assert.equal(JSON.stringify(recipe).split(path).length, 2)
+  const restored = edit(recipe)
+  assert.equal(restored.sheets.get('kit').path, path)
+  assert.deepEqual(compactRecipe(restored.recipe), recipe)
 })

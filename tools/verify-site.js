@@ -11,13 +11,30 @@ for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
   assert.ok(path.startsWith('./') && !path.includes('..'), 'Expected a relative asset: ' + path)
   assert.ok(read(path).length, 'Empty asset: ' + path)
 }
-for (const file of ['LICENSE.txt', 'THREE-LICENSE.txt', 'GAMEPAD-LICENSES.txt', 'minimesh.md'])
+for (const file of [
+  'LICENSE.txt',
+  'XATLAS-LICENSE.txt',
+  'XATLAS-NOTICE.txt',
+  'BVH-LICENSE.txt',
+  'THREE-LICENSE.txt',
+  'GAMEPAD-LICENSES.txt',
+  'MESHOPTIMIZER-LICENSE.txt',
+  'minimesh.md',
+])
   assert.ok(read(file).length)
 assert.equal(
   read('minimesh.md'),
   readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8'),
 )
 const scripts = readdirSync(new URL('assets/', root)).filter((name) => name.endsWith('.js'))
+assert.ok(
+  scripts.some((name) => name.startsWith('worker-')),
+  'Expected meshoptimizer worker',
+)
+assert.ok(
+  readdirSync(new URL('assets/', root)).some((name) => /^xatlas-.*\.wasm$/.test(name)),
+  'Missing xatlas WASM',
+)
 const catalog = scripts.find((name) => name.startsWith('pad-profiles-'))
 assert.ok(
   catalog && read('assets/' + catalog).includes('webl2dc8310b'),

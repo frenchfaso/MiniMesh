@@ -104,3 +104,23 @@ Ask the agent to export a **recipe** to continue editing later. A recipe starts 
 Every push to `main` runs the tests and verifies the production build. GitHub Actions deploys only `dist/` to [GitHub Pages](https://frenchfaso.github.io/MiniMesh/). Pull requests run the same checks without publishing.
 
 To verify a deployment, open a fresh tab, discover WebMCP tools and call `mm_query` with `{"op":"start"}`. The [hosted agent guide](https://frenchfaso.github.io/MiniMesh/minimesh.md) should match `docs/minimesh.md`.
+
+## Game assets
+
+Use `asset` on a model definition to build shared render geometry for its instances. No extra LODs are generated unless you request them. For a one-off file, use the same options on `mm_export`. See [Export](minimesh.md#export).
+
+The worker runs Three.js's bundled meshoptimizer after subdivision, UV projection, skin binding and morph setup. It reduces each level from full detail, remaps all attributes together, and keeps each surface separate. The first level has a hard model-wide triangle cap. Later levels target half the previous count. A failed build leaves the current model and undo cursor intact. The simplifier's error score is a heuristic. Check silhouettes, UVs and extreme poses at the intended screen size.
+
+Instances select a shared level by projected rest size using the first visible camera. A small hysteresis band prevents flicker. Editor queries use the full source. GLB and glTF store requested alternatives via [MSFT_lod](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/MSFT_lod/README.md). Reader support varies. LOD0 is the default scene.
+
+## Texture baking
+
+`src/surface/` evaluates material layers and calibrated projections in model rest space. The preview uses 512 px for surfaces with generated maps. An explicit `textures` size packs all model surfaces into a shared atlas. Source UVs remain available for sampling. Named sheet cells are cropped on demand and share decoded images through history. Recipes replace repeated embedded bitmaps with one atlas declaration per bitmap. A worker retains the last bake for two idle minutes. Each new job compares rest geometry and transforms for all occluders, reuses charts when compatible, then shades only changed surfaces and refreshes padding. The asset summary reports this count as `baked`.
+
+The worker uses xatlas (WASM) to unwrap the optimized base mesh and three-mesh-bvh to find the nearest high-resolution surface, test projection visibility and sample ambient occlusion. Normal transfer uses the original part. AO and projection occluders include the entire model. Inspect thin shells and moving contacts where a nearest point or a static shadow can be misleading. Keep an unlit color source and prefer supplied data maps over estimates from color.
+
+The browser bakes base color, tangent-space normals, packed ORM and optional emission into ordinary textures. UV splits copy skin and morph data. With baking enabled, the simplified base and its new UVs become the input for every explicitly requested lower level. The recipe retains the editable instructions. Drop local images into the tab, then query `images`. The built site needs no file server beyond its static host.
+
+### Texture workflow smoke test
+
+Open a fresh tab. Import an aligned color, OpenGL normal, roughness and metalness sheet together through the logo. Use WebMCP help topic `pbr` with the IDs from `images`. Apply a cell to a beveled box and project a different cell onto its front. Compare metalness and normal views, rotate the inspect environment and run `check`. Verify undo, redo, recipe replay and a textured GLB. Keep test images and exports outside Git.

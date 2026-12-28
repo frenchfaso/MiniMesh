@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three'
+import { BoxGeometry, Group, BufferGeometry, Float32BufferAttribute, Mesh } from 'three'
 import { apply } from '../src/model/model.js'
 import { subdivide, triangles } from '../src/model/topology.js'
 import { surface } from '../src/model/field.js'
@@ -120,4 +120,21 @@ test('scene stats count each placement and disambiguate ranked parts by instance
     ],
   )
   assert.throws(() => geometryStats([], new Map(), 'panel', undefined, instances), /Unknown id/)
+})
+
+test('rest bounds ignore the live parent transform without interrupting playback', () => {
+  const { items } = apply([], [['mesh', 'hand', 'box']])
+  const obj = new Mesh(new BoxGeometry()),
+    root = new Group()
+  root.add(obj)
+  root.position.y = 7
+  obj.position.x = 2
+  root.updateMatrixWorld(true)
+  const cache = new Map([['m:hand', { obj }]])
+  assert.deepEqual(geometryStats(items, cache, 'hand', undefined, [], true).bounds, [
+    [1.5, -0.5, -0.5],
+    [2.5, 0.5, 0.5],
+  ])
+  assert.equal(geometryStats(items, cache, 'hand').bounds[0][1], 6.5)
+  assert.equal(obj.parent, root)
 })

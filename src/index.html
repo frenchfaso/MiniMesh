@@ -19,7 +19,8 @@
       aria-description="WebMCP agents can start with mm_query and op start. See minimesh.md for the agent guide."
     ></main>
     <canvas id="render"></canvas>
-    <img src="./logo.svg" alt="MiniMesh" />
+    <label title="Import textures, references or HDR lighting" for="images"><img src="./logo.svg" alt="MiniMesh" /></label>
+    <input id="images" type="file" accept=".png,.jpg,.jpeg,.webp,.bmp,.hdr" multiple hidden />
     <nav aria-label="Viewport controls">
       <button
         id="reset"

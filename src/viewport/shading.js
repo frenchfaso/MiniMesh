@@ -1,3 +1,4 @@
+import { channel } from './channels.js'
 import * as T from 'three/webgpu'
 
 // Remember polygon boundaries before UV seams split vertices. Neither the edge
@@ -35,7 +36,9 @@ function wireGeometry(geometry) {
 
 function wire(obj, material) {
   const g = obj.geometry
-  let lines = wires.get(obj)
+  let variants = wires.get(obj)
+  if (!variants) wires.set(obj, (variants = new WeakMap()))
+  let lines = variants.get(g)
   if (!lines) {
     let edges
     if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
@@ -68,7 +71,7 @@ function wire(obj, material) {
     }
     lines = new T.LineSegments(edges, material)
     lines.matrixAutoUpdate = false
-    wires.set(obj, lines)
+    variants.set(g, lines)
   }
   if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
     const attr = lines.geometry.attributes.position,
@@ -153,6 +156,8 @@ export function drawView(renderer, scene, world, v) {
   try {
     if (drawEdges) world.updateMatrixWorld()
     for (const obj of meshes) {
+      if (!['clay', 'solid', 'xray', 'wireframe'].includes(mode))
+        obj.material = channel(obj.material, mode, !!obj.geometry.attributes.uv)
       if (mode === 'clay') obj.material = clay[Number(obj.material.flatShading)]
       if (mode === 'xray') obj.material = v.xray
       if (drawEdges) {

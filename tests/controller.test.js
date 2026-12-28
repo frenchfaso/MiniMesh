@@ -98,9 +98,9 @@ test('crossfade, one-shot triggers, held buttons, keyboard and clip cycling', ()
   assert.equal(c.current, 'StrongAttack')
   assert.ok(Math.abs(c.time - 0.3) < 1e-6)
 })
-test('controller commands are transient single view commands', () => {
+test('controller commands are transient view commands', () => {
   assert.throws(() => checkBatch([['controller']]), /mm_view/)
-  assert.throws(() => checkBatch([['controller'], ['stop']], true), /alone/)
+  assert.doesNotThrow(() => checkBatch([['controller'], ['stop']], true))
   const [, , view] = toolsFor((msg) => msg, '## Start\nTest')
   for (const command of [['controller'], ['controller', { a: 'Wave' }], ['controller', false]])
     assert.deepEqual(view.execute({ commands: [command] }), command)

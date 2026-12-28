@@ -12,11 +12,22 @@ export function createHistory(rebuild) {
   }
   const counts = () => ({ undo: cursor, redo: states.length - 1 - cursor })
 
+  // A worker can reject a budget. Publish the snapshot and move the cursor
+  // only once the entire replacement (including its levels) is ready.
+  function stage(state, publish) {
+    function finish(count) {
+      tri = count
+      return publish()
+    }
+    const pending = rebuild(state)
+    return pending instanceof Promise ? pending.then(finish) : finish(pending)
+  }
   function commit(state) {
-    tri = rebuild(state)
-    states.splice(cursor + 1, states.length, state)
-    if (states.length > historyLimit + 1) states.shift()
-    cursor = states.length - 1
+    return stage(state, () => {
+      states.splice(cursor + 1, states.length - cursor - 1, state)
+      if (states.length > historyLimit + 1) states.shift()
+      cursor = states.length - 1
+    })
   }
 
   function step(direction, steps = 1) {
@@ -26,12 +37,13 @@ export function createHistory(rebuild) {
     if (steps > available && steps > 1)
       throw Error('Only ' + available + ' ' + direction + ' steps available. Scene unchanged.')
     const applied = Math.min(steps, available)
-    if (applied) {
-      const next = cursor + (direction === 'undo' ? -applied : applied)
-      tri = rebuild(states[next])
+    const result = () => ({ ...stats(), ...counts(), applied })
+    if (!applied) return result()
+    const next = cursor + (direction === 'undo' ? -applied : applied)
+    return stage(states[next], () => {
       cursor = next
-    }
-    return { ...stats(), ...counts(), applied }
+      return result()
+    })
   }
 
   return {

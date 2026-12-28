@@ -28,11 +28,19 @@ const groups = {
     'del id',
     'clear',
   ],
-  materials: ['mat name colorOrProperties roughness? metalness?', 'paint target nameOrNull'],
+  materials: [
+    'mat name colorOrProperties roughness? metalness?',
+    'pbr name colorMap normalMap? roughness? metalness?',
+    'paint target nameOrNull',
+    'layer target materialOrNull mask?',
+  ],
   textures: [
+    'atlas id imageOrChannels columnsOrCrops? names?',
+    'project target viewOrListOrNull image? {crop,at,size,flip,opacity,pbr}?',
     'map target imageOrNull projection? repeat? offset? degrees?',
     'uv target projection repeat? offset? degrees?',
   ],
+  export: ['asset optionsOrNull'],
   scenes: [
     'scene name',
     'instance scene id P? parent?',
@@ -45,7 +53,15 @@ const groups = {
   ...animationGroups,
   playback: playbackCommands,
   refs: ['ref view imageOrPatchOrNull height? opacity? options?', 'fitrefs margin?'],
-  standalone: ['view layout fit?', 'camera eye target? fov?', 'guides grid? axes?', 'reset'],
+  preview: [
+    'light presetOrHDR yawDegrees?',
+    'image id urlOrNull',
+    'lod levelOrNull',
+    'view layout fit?',
+    'camera eye target? fov?',
+    'guides grid? axes?',
+    'reset',
+  ],
   recovery: ['undo steps?', 'redo steps?'],
   view: [
     'ortho center height',
@@ -63,8 +79,8 @@ for (const [topic, entries] of Object.entries(groups)) {
     const min = parts.filter((p) => !p.endsWith('?')).length
     for (const op of parts[0] === 'shape' ? shapes : [parts[0]]) {
       specs.set(op, {
-        topic: topic === 'standalone' ? 'view' : topic,
-        standalone: topic === 'standalone' || playbackOps.has(op),
+        topic: topic === 'preview' ? 'view' : topic,
+        preview: topic === 'preview' || playbackOps.has(op),
         display: (topic === 'view' || topic === 'refs') && op !== 'frame',
         signature: [op, ...parts.slice(1)].join(' '),
         min,
@@ -79,7 +95,7 @@ const commandHelp = [
   'P = XYZ position, S = scale (scalar or XYZ), R = XYZ degrees. "." = last object in this batch.',
   'shape = ' + shapes.join(' | '),
   ...Object.entries(groups).map(([topic, entries]) => topic + '\n' + entries.join('\n')),
-  'Send standalone and playback tuples individually to mm_view. Use explicit IDs in motion commands. Run undo or redo alone via mm_exec. Frame must be last.',
+  'Batch preview and playback in order via mm_view. Use explicit IDs in motion commands. Run undo or redo alone via mm_exec. In mm_exec frame goes last.',
   'controller gym accepts true, false or a station (' +
     Object.keys(stations).join(', ') +
     '). See help controller.',
@@ -95,6 +111,24 @@ export function commandError(index, tuple, reason) {
 
 export const isDisplay = (tuple) => specs.get(tuple[0])?.display === true
 
+export const isPreview = (tuple) => Array.isArray(tuple) && specs.get(tuple[0])?.preview
+
+// Validate all signatures before changing the view. Runtime actions are ordered,
+// so a later image, camera or seek can depend on a preceding action.
+export async function previewBatch(commands, run) {
+  checkBatch(commands, true)
+  let result
+  for (const [index, tuple] of commands.entries()) {
+    try {
+      result = await run(tuple)
+    } catch (error) {
+      if (error.message.startsWith('#1 ')) throw Error('#' + (index + 1) + error.message.slice(2))
+      throw commandError(index, tuple, error.message)
+    }
+  }
+  return result
+}
+
 export function checkBatch(commands, viewOnly = false) {
   if (!Array.isArray(commands) || !commands.length)
     throw Error('Expected {"commands":[["sphere","body"],["frame"]]}')
@@ -109,18 +143,19 @@ export function checkBatch(commands, viewOnly = false) {
     if (!spec) fail('Unknown command')
     if (viewOnly && !['view', 'refs', 'playback'].includes(spec.topic))
       fail('Use mm_exec for modeling')
-    if (spec.standalone && (!viewOnly || commands.length !== 1)) fail('Run alone via mm_view')
+    if (spec.preview && !viewOnly) fail('Use mm_view')
     if (spec.topic === 'recovery') {
       if (commands.length !== 1) fail('Run alone')
       if (c.length > 1 && (!Number.isInteger(c[1]) || c[1] < 1))
         fail('Expected a positive step count')
     }
     if (c.length < spec.min || c.length > spec.max) fail('Wrong argument count')
+    if (op === 'light' && c.length === 3 && !Number.isFinite(c[2])) fail('Expected yaw in degrees')
     if (op === 'guides' && c.slice(1).some((v) => typeof v !== 'boolean'))
       fail('Expected boolean flags')
     if (op === 'view' && c.length === 3 && typeof c[2] !== 'boolean') fail('Expected boolean fit')
     if (op === 'frame') {
-      if (i !== commands.length - 1) fail('Place frame last')
+      if (!viewOnly && i !== commands.length - 1) fail('Place frame last')
       const margin = c[1] ?? 1.28
       if (!Number.isFinite(margin) || margin < 1 || margin > 100) fail('Margin must be 1–100')
     }
@@ -169,7 +204,7 @@ export function createHelp(guide) {
 export function appendRecipe(state, edits) {
   const cut = edits.findLastIndex((c) => c[0] === 'clear')
   if (cut >= 0) return edits.slice(cut + 1)
-  const first = edits.find((c) => c[0] !== 'mat' && c[0] !== 'res' && !isMotion(c[0]))
+  const first = edits.find((c) => !['mat', 'pbr', 'res'].includes(c[0]) && !isMotion(c[0]))
   if (first?.[1] === '.' && state.items.length) first[1] = state.items.at(-1).id
   return state.recipe.concat(edits)
 }

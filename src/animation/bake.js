@@ -1,3 +1,4 @@
+import { attachLevels } from '../assets/export.js'
 import { Animation } from './animation.js'
 import {
   AnimationClip,
@@ -147,14 +148,22 @@ export function bake(animation) {
 
 // Export from rest on a detached rig, even during playback. glTF skin nodes
 // live directly in the scene so they do not inherit an extra transform.
-export async function exportScene(exporter, world, sources, program, binary) {
-  if (!sources) return exporter.parseAsync(world, { binary })
+export async function exportScene(exporter, world, sources, program, binary, asset) {
+  if (!sources) {
+    if (!asset) return exporter.parseAsync(world, { binary })
+    const scene = new Scene()
+    const meshes = world.children.map((m) => m.clone())
+    scene.add(...meshes)
+    attachLevels(exporter, scene, meshes, asset)
+    return exporter.parseAsync(scene, { binary })
+  }
   const copy = new Animation(sources, program)
   try {
     const animations = bake(copy)
     const scene = new Scene()
     for (const child of copy.rig.root.children.slice()) scene.add(child)
     scene.updateMatrixWorld(true)
+    if (asset) attachLevels(exporter, scene, [...copy.rig.meshes.values()], asset)
     return await exporter.parseAsync(scene, { binary, animations })
   } finally {
     copy.rig.dispose()

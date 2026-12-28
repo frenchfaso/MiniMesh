@@ -9,11 +9,12 @@ basics        status list get help start batch
 meta          sphere box capsule cylinder cone torus blend res freeze
 mesh          mesh ex edit bev sub
 transform     set move rotate scale copy mirror array del clear
-materials     mat paint materials
-textures      map uv
-view          mm_view view camera guides reset frame shade overlay ortho pan zoom
+materials     mat paint layer materials
+pbr           pbr check (map_generation for prompts)
+textures      image images atlas map uv project
+view          mm_view view camera light guides reset frame shade overlay ortho pan zoom lod
 refs          ref fitrefs refs
-stats         stats
+stats         stats (rest bounds)
 animation     clip keys drop bake unrig
 rig           bone parent pivot autorig
 poses         pose poses flip
@@ -27,7 +28,7 @@ playback      play seek pause stop sheet debug
 scenes        scene instance node add on remove unload tree components
 nodes         nodes thirdPerson firstPerson fly car
 controller    controller gamepads
-export        mm_export recipe glb gltf
+export        asset mm_export recipe glb gltf
 recovery      undo redo
 ```
 
@@ -62,9 +63,10 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 | Smooth curves, sharp rims | Adjust cage and compare levels | `subdivision` |
 | Soft body, rigid accessories | Mix fields and meshes | `examples` |
 | Character sheet | Align front and side, lock framing | `refs` |
-| Triangle budget | Rank surfaces, test lower sub | `stats` |
+| PBR from a sketch | Choose maps, project aligned cells, inspect, bake | `pbr` |
+| Game asset or triangle cap | `asset` for reuse, `mm_export` for a file. Only request LODs if asked | `export` |
 | Metal, glow, opacity | Reuse named finishes | `materials` |
-| Decals, wraps, PBR | Project images | `textures` |
+| Decals, wraps, UVs | Project images | `textures` |
 | Moving props | Set pivot, key local axis | `animation` |
 | Articulated parts | Check bones before posing | `rig` |
 | Skin, expressions | Bind skin or morph | `deformation` |
@@ -141,6 +143,10 @@ Compare the same beveled cage at levels 0, 1 and 2 from left to right in front v
 
 ## Stats
 
+For decals or rigging, query `{"op":"stats","id":"Helmet","rest":true}` on the source model. Bounds stay in modeling coordinates during playback. Omit rest for live bounds. Batch part reads with `op:batch`.
+
+`triangles` counts source geometry. For built models, scene stats include `assets` with triangle counts per level, zero-based active `level` and instance `path` if present.
+
 Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For detailed counts:
 
 - `{"op":"stats"}` gives scene totals. `n` counts meshes and fields across all instances. Repeated instances count once per placement. Ranked instance rows include their node path. Open a source scene to inspect a part by ID. `groups` counts field groups. `surfaces` counts rendered meshes including each nonempty group once.
@@ -169,7 +175,9 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 
 ## Materials
 
-Use `mm_exec`. Define or patch a shared MeshStandardMaterial with `["mat",name,"#rrggbb",roughness,metalness]` or `["mat",name,{...}]`. Names are separate from object IDs. A definition leaves the current object "." unchanged.
+- Layer UVs default to the base. Override with `["layer","shell","grime",{"uv":["triplanar",3],"cavity":0.7}]` for a named grime material. Use [projection,repeat?,offset?,degrees?] as in textures.
+
+See `pbr` for textured finishes. Use `mm_exec` to define or patch a shared MeshStandardMaterial with `["mat",name,"#rrggbb",roughness,metalness]` or `["mat",name,{...}]`. Names are separate from object IDs. A definition leaves the current object "." unchanged.
 
 ```json
 {"commands":[["mesh","shell","box"],["bev",".",0.24],["sub",".",2],["mat","enamel","#ed6516",0.28,0.12],["paint",".","enamel"],["mesh","lamp","sphere",[0,0,1],0.25],["mat","led",{"color":"#55edde","emissive":"#22daca","emissiveIntensity":1.2}],["paint",".","led"],["frame"]]}
@@ -180,26 +188,85 @@ Use `mm_exec`. Define or patch a shared MeshStandardMaterial with `["mat",name,"
 - `["mat","enamel",{"roughness":0.4}]` updates all users. Null resets a property. `["paint","shell",null]` detaches the named finish. `["mat","enamel",null]` deletes an unused definition. Clear resets the palette.
 - `mm_query({"op":"materials"})` lists definitions. Add `"id":"shell"` to see the assignment, explicit properties, map override and UV settings. Embedded data appears as "embedded". Preview lighting and wireframe/x-ray stay out of exports.
 
+- Set `type` for starting color, roughness and metalness. Choose paint, plastic, rubber, steel, aluminum, chrome, copper, gold, wood, concrete, fabric, leather, rust, dirt or dust. These are physical defaults, not bitmap libraries. Explicit values win. A color image replaces the default tint.
+- `["layer","shell","steel",{"edge":0.45}]` exposes the metal. Add `["layer","shell","dirt",{"cavity":0.6}]` for recesses. Use a preset or named material. Effects apply in order to the whole selected surface. Later layers mix all PBR channels. `["layer","shell",null]` clears layers.
+- Combine masks by multiplication. Strength 0–1 for edge, cavity, up, noise, opacity. Use height [minY,maxY], box [minXYZ,maxXYZ] in model rest space or mask (grayscale bitmap, white reveals). Omit masks with {} for full coverage. Inspect via `mm_query` materials + id.
+
+## PBR
+
+Choose the smallest set that reads at game distance. Use `mat` for uniform surfaces, `pbr` for one textured finish, `atlas` for a sheet of finishes or details. See `map_generation` for optional image prompts.
+
+- Import PNGs together via the browser file chooser on the MiniMesh logo. Query `{"op":"images"}` for IDs. No upload server needed. See `textures` for alternatives.
+- `["pbr","coat","$color","$normal","$rough",0]` defines or replaces a finish. Only color is required. Skip normal with null. Roughness and metalness each accept a map or 0–1. Use 0 for paint, 1 for bare metal and a mask for mixed surfaces. Patch with `["mat","coat",{"normalScale":0.65}]`.
+- For aligned sheets use identical dimensions and layout. Only color is required. Cells share the crop across maps, including projected normals on mirrored details.
+
+```json
+{"commands":[["atlas","kit",{"color":"$color","normal":"$normal","roughness":"$rough","metalness":"$metal","normalScale":0.65},2,["paint","vent","bolt","stripe"]],["paint","shell","$kit.paint"],["project","shell","back","$kit.vent",{"size":0.4}]]}
+```
+
+- Use cells directly with paint, layer or project. Set `"pbr":false` on a projection for color only. `map` changes color only. Use `$kit.full` for the whole sheet or `$kit.paint.normal` for a single channel.
+- `mm_query({"op":"check"})` samples active scene materials for suspect normals, flat roughness, intermediate metalness, size or edge mismatches and unused maps. Warnings are heuristics. Verify registration visually.
+- Compare `["light","inspect",0]` and `["light","inspect",60]` via mm_view. Check individual channels with shade. Bake once at final quality via asset or mm_export.
+
+## Map_generation
+
+Optional when the task calls for new textures and the agent has an image tool. MiniMesh imports images. Work from a common unlit color sheet. Generate each needed channel as a separate edit of that sheet. Example prompts:
+
+- **Color** · “Square game texture sheet, equal cells, edge to edge. Orthographic, flat base color. Preserve pigment and wear. No lighting, reflections, AO, margins, dividers or labels.”
+- **Shared edit constraint** · “Match the source dimensions, tile boundaries, scale and pixel positions. One full sheet. Remove lighting and shadows.”
+- **Normal** · “OpenGL tangent space, +Y up, flat RGB 128 128 255. Raise bolt heads, recess slots and scratches. Keep printed graphics flat.”
+- **Roughness** · “Linear grayscale. Dark glossy enamel, lighter scuffs, matte dust, fingerprints and varied abrasion. White is rough. Ignore pigment brightness.”
+- **Metalness** · “Binary mask. White only on exposed metal including screws and chips. Black paint, ink, rubber and dirt.”
+
+Prefer scalar metalness on uniform finishes. AO comes from geometry at bake time. Without image generation, use presets, layers and optional heightMap or bump. See `materials` and `textures`. Check alignment before baking, especially small screws and lettering.
+
 ## Textures
+
+See `pbr` for aligned multichannel sheets. Use a named atlas for a sheet, a map for a repeating finish and project for a single mark. Get rest bounds via `{"op":"stats","id":"shell","rest":true}`. For multiple parts use paint or layer with an ID list.
+
+```json
+{"commands":[["atlas","kit","$sheet",2,["paint","rubber","vent","badge"]],["mat","coat",{"map":"$kit.paint"}],["paint","shell","coat"],["project","shell","front","$kit.badge",{"size":0.4}]]}
+```
+
+- Grid cells run left to right from the top. Supply columns and complete rows, null skips a tile. For irregular sheets use `["atlas","kit","$sheet",{"vent":[10,20,80,40]}]` in top-left pixels [x,y,width,height]. Choose a unique ID. Use `$kit.vent` in PBR maps, masks or project and `$kit.full` for the whole sheet. Query images for names. Project crop is relative to the cell. Atlas declarations survive scene switches, clear removes them.
+- To map a layer separately, put `"uv":["box",2]` in its mask options. The layer and its bitmap mask share this mapping. Omit uv to inherit the base.
+
+1. **Import once.** Drop PNG, JPEG, BMP or WebP files on the tab or click the MiniMesh logo to upload (24 MiB per batch). Query `{"op":"images"}` for short IDs like `$oak`. Use upload IDs in image slots. Use atlas cells for material maps, masks and projections. For a same-origin URL send `["image","oak","./oak.png"]` via mm_view. Null releases the alias. Local images stay in this tab and embed in recipes. Prefer recipe download over returning large data URLs to the agent.
+2. **Choose one mapping.** Tile a clean sample with triplanar (repeats per model unit). Use auto for a unique UV atlas. For an aligned drawing use project. Prefer unlit color without shadows or reflections.
+3. **Inspect and bake.** Layers, projections, auto, triplanar and generated maps use a shared 512 px preview atlas. Export inherits this size unless overridden. Check `shade` albedo, normal, roughness, metalness, ao or uv. Set `asset` textures for final quality. See export.
+
+```json
+{"commands":[["mat","coat",{"type":"paint","map":"$orange","variation":0.12}],["paint","shell","coat"],["uv","shell","triplanar",2],["layer","shell","steel",{"edge":0.35}],["project","shell","front","$logo",{"at":[0,1,0],"size":0.4}]]}
+```
+
+- `heightMap` generates tangent normals. Adjust with `bump` (−10 to 10, default 1 with height). With only a color map, bump is off unless explicitly set. Use it for grain, avoid on lettering. `variation` (0–1) modulates roughness by luminance or noise. `orm` packs occlusion R, roughness G, metalness B. Scale normalMap with `normalScale` (0–10, default 1). Explicit normalMap, aoMap, roughnessMap and metalnessMap take priority.
+- `["project","shell","front","$logo",{"at":[0,1,0],"size":0.4}]` transfers visible color using image alpha. at is rest XYZ, size is height in model units. Defaults center and longest dimension. Optional opacity, flip and crop as in refs. For a single color bitmap with matching base maps add `"pbr":true` to project the base material’s normal or height, roughness and metalness maps with the same crop and flip. Multichannel atlas cells automatically use their own maps. For calibrated refs use `["project","shell",["front","left","back"]]`. Views blend by facing angle and ignore occluded surfaces. Calibration is captured in the recipe. Null clears projections. Layers and projections use paint targets.
 
 For a quick color image use `mm_exec({"commands":[["map","panel","./art.png","xy"]]})`. Omit projection to keep current UV settings (default box). Base color multiplies the image, so use white for accurate color. `["map","panel",null]` removes the override and reveals any named material map.
 
-- `["map",target,url,projection,repeat,offset,degrees]` and `["uv",target,projection,repeat,offset,degrees]` use the same targets as paint. One UV set for all maps on each mesh or fused group. Example `["uv","barrel","cylinder",[3,1],[0.25,0],90]`. Nonzero repeat is a scalar or [u,v] (default 1), offset defaults to [0,0]. UVs rotate about the center before repetition and offset. A negative repeat flips the axis.
-- Use box for blocks, xy for front panels, xz for floors, zy for side prints, sphere for balls or cylinder for Y-axis wraps. Sphere and cylinder put the seam at −Z. Coordinates follow final local bounds before object transforms, or group bounds for fields. Projected UVs may overlap. Use a separate thin panel for a single printed face. Check seams after reshaping.
-- For a shared PBR set use `["mat","steel",{"map":"./base.png","normalMap":"./normal.png","roughnessMap":"./orm.png","metalnessMap":"./orm.png"}]` then `["paint","shell","steel"]`. Color map and emissiveMap use sRGB. Normal, green roughness and blue metalness use linear data. Map multipliers default to 1 and emissive defaults to white when its map is present. Use null to clear a map.
+- `["map",target,url,projection,repeat,offset,degrees]` and `["uv",target,projection,repeat,offset,degrees]` use the same targets as paint. Base maps share one UV set per mesh or fused group. Example `["uv","barrel","cylinder",[3,1],[0.25,0],90]`. Nonzero repeat is a scalar or [u,v] (default 1), offset defaults to [0,0]. UVs rotate about the center before repetition and offset. A negative repeat flips the axis.
+- Use box for blocks, xy for front panels, xz for floors, zy for side prints, sphere for balls or cylinder for Y-axis wraps. Sphere and cylinder put the seam at −Z. Coordinates follow final local bounds before object transforms, or group bounds for fields. Projected UVs may overlap. Use project for a single marking. Check seams after reshaping.
+- For a shared PBR set use `["mat","steel",{"map":"./base.png","normalMap":"./normal.png","orm":"./orm.png"}]` then `["paint","shell","steel"]`. Color map and emissiveMap use sRGB. Normal, green roughness and blue metalness use linear data. Map multipliers default to 1 and emissive defaults to white when its map is present. Use null to clear a map.
 - Supply same-origin image URLs or raster data URLs. CLI disk images are embedded in recipes. URL recipes need their original assets. GLB/glTF embed images and UVs. Mapping seams can increase rendered vertices without changing the editable cage. A failed image aborts the batch.
 
 ## View
 
-Send tuples as `mm_view({"commands":[...]})`. Use view, camera, guides and reset individually. Frame can also end a batch. `["view","wide",true]` sets layout and optionally frames (quad, wide, perspective, front, top, left). `["camera",[5,3,7],[0,0,0],42]` sets eye, target and vertical FOV. `["guides",false]` hides grid and axis gizmos. Pass both flags to control them independently, e.g. `["guides",true,false]`. `["reset"]` resets cameras. `["frame",1.28]` fits geometry (margin 1–100).
+- `["light","soft"]` via mm_view. Choose studio (default), soft, hard, outdoor, inspect (HDR panels), a same-origin .hdr URL or an uploaded Radiance HDR ID. Optional absolute yaw in degrees, default 0. Try `["light","inspect",45]` for reflections. Lighting is preview only.
+- `["shade","front","albedo"]` isolates a channel. Try normal (tangent RGB), roughness, metalness, ao or uv (checker, maroon means missing UVs). Restore solid.
+
+- Inspect a built asset with `["lod",0]` via mm_view. Index from 0, null restores camera selection. See `export`.
+
+Send tuples as `mm_view({"commands":[...]})`. Batch in order, e.g. `{"commands":[["view","perspective"],["camera",[3,4,12],[0,3,0],34],["seek","Wave",0.79]]}`. Signatures are checked first. If a runtime step fails, earlier preview changes may remain. Resume at the failing tuple. In mm_exec put frame last. `["view","wide",true]` sets layout and optionally frames (quad, wide, perspective, front, top, left). `["camera",[5,3,7],[0,0,0],42]` sets eye, target and vertical FOV. `["guides",false]` hides grid and axis gizmos. Pass both flags to control them independently, e.g. `["guides",true,false]`. `["reset"]` resets cameras. `["frame",1.28]` fits geometry (margin 1–100).
 
 Batch the following with each other or reference settings:
 
 - `["fitrefs",1.1]` frames references even without geometry. `["ortho",[0,1,0],7]` sets shared world target and visible height. `["zoom","ortho",2]` doubles magnification. `["pan","ortho",[0,0.4,0]]` moves the target up in world space. Individual views also accept local deltas e.g. `["pan","top",[0.1,0.2]]`. Geometry and reference always move together. Avoid a trailing frame while matching a sheet, as it reframes the model.
 - `["shade","front","wireframe",0.45]` shows polygon edges after subdivision, or triangle edges on fields. Prefer `["shade","ortho","xray",0.2]` on dense fields (opacity per surface). `["shade","all","clay"]` uses neutral diffuse shading. `["shade","all","solid"]` restores lit materials. `["overlay","all",true]` adds visible edges to both solid and clay. Use false to remove. The flag persists through wireframe and xray. Targets front, top, left, perspective, ortho or all.
-- `mm_query({"op":"refs"})` reports current calibration and shading. These display tuples can share a batch with geometry. They persist across geometry clear/undo but reset on reload. Keep the setup batch separately. References and preview shading never enter the recipe or glTF/GLB.
+- `mm_query({"op":"refs"})` reports current calibration and shading. These display tuples can share a batch with geometry. They persist across geometry clear/undo but reset on reload. Keep the setup batch separately. Only project snapshots reference images into the recipe. Preview styling stays out of exports.
 
 ## Refs
+
+- front, top and left have visible guides. back, bottom and right accept `ref` for projection only. These opposite views reverse screen X for back/right and screen Y for bottom. Set views before projecting them. Preview opacity does not affect projection.
 
 Keep the perspective solid. Calibrate once in quad view. Send this input to mm_view. Use same-origin paths or raster data URLs. Browser tools cannot open arbitrary local paths. For files on disk use the CLI fallback.
 
@@ -301,7 +368,7 @@ Apply only the correction needed in the selected clip, then rerun the query and 
 
 ## Playback
 
-One tuple per `mm_view` call. Read `mm_query({"op":"playback"})` for state.
+Combine camera and playback in one `mm_view` call. Read `mm_query({"op":"playback"})` for state.
 
 - `{"commands":[["sheet","Wave",6,"front"]]}` shows 2–16 samples. Screenshot perspective (default), front, top or left. Loops omit the repeated endpoint.
 - `["seek","Wave",0.5]` pauses at 0.5 s. `["play","Wave",0.5]` plays at half speed (default 1). `["pause"]` holds. `["stop"]` restores rest. Play, seek or stop exits a sheet.
@@ -363,9 +430,19 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 
 ## Export
 
+- Edit one finish at a time after the first bake. MiniMesh reuses the most recent atlas for up to two idle minutes. `assets[].baked` counts surfaces shaded in that build. Geometry, rest transforms, resolution or layout changes can require a full bake.
+- Download textured recipes via `mm_export` with `{"format":"recipe"}`. Each embedded image is stored once and reused by name. Replay the entire batch including atlas declarations. Avoid returning base64 to the agent.
+
+- **Bake PBR** · `["asset",{"textures":1024,"triangles":20000}]` or `mm_export({"format":"glb","textures":1024})`. Choose 128, 256, 512, 1024 or 2048 px per shared square atlas. Triangle cap optional. Uses the original surface for normal transfer and AO. Check seams, small details and moving joints. AO uses the rest pose. Requested LODs share maps.
+
+- **MiniMesh game asset** · On the source model, send `["asset",{"triangles":20000}]` via mm_exec. Instances share optimized geometry. Edits rebuild it. Recipe saves settings. `["asset",null]` removes them.
+- **File only** · `mm_export({"format":"glb","triangles":20000})` overrides settings for this file. Omit settings to use the model as configured. Source geometry, weights and morph IDs stay editable.
+- **Only if requested** · Add `"lods":3` for three total levels (1–6, default 1). Each lower level aims for half the previous count. `triangles` caps the whole model at LOD0. Omit it to keep full detail at LOD0. If reduction fails, raise the cap or request fewer levels. Inspect silhouettes and extreme poses.
+- Check `stats.assets` and preview via mm_view `["lod",1]`, then `["lod",null]` for automatic selection by projected size. GLB/glTF uses optional MSFT_lod. Readers without it show LOD0.
+
 All clips are baked into GLB and glTF from rest, including constraints, skinning and morph weights. `["bake",30,0.00001]` sets samples per second (1–120) and key reduction tolerance (0–0.1, radians for rotations). Increase fps for fast spins and brief contacts. Step transitions use closely spaced samples. Set looping in your player. Recipes stay separate and preserve editable controls.
 
-`mm_export({"format":"glb","name":"Model"})` requests a local browser download. Use glb for binary, gltf for self-contained glTF 2.0 JSON, recipe for editable JSON. Optional name is a filename stem. The reply contains filename and size, not the file. Verify the browser download. To get commands inline use `mm_query({"op":"recipe"})` and replay via mm_exec (starts with clear). Keep reference setup separately. Camera, guide and preview style settings are excluded.
+`mm_export({"format":"glb","name":"Model"})` requests a local browser download. Use glb for binary, gltf for self-contained glTF 2.0 JSON, recipe for editable JSON. Optional name is a filename stem. The reply gives filename, bytes and per-level triangle counts for optimized exports. Verify the browser download. `mm_query({"op":"recipe"})` returns the replay batch (starts with clear) up to 16,384 JSON characters. Larger replies give a tuple count and export hint. Set `inline:true` only if you need the full payload in context. Keep reference setup separately. Camera, guide and preview style settings are excluded.
 
 ## Fallback
 
@@ -374,6 +451,6 @@ On the hosted site use WebMCP in the browser tab. If WebMCP isn't available, cal
 - Use `./mm help commands` or `./mm help mesh` offline. In JavaScript use `await window.mm("start")` or `await window.mm(["help","mesh"])`. For modeling, pass the commands array directly without the WebMCP wrapper.
 - Run `./mm status` in the repo. For permission errors allow the local socket. With multiple previews use `./mm tabs` then `./mm --tab ID status`. IDs belong to MiniMesh.
 - `./mm '[["sphere","body"],["frame"]]'` or stdin. `./mm list`, `./mm '["get","m","face",[0,4]]'`, `./mm refs`, `./mm undo`, `./mm redo`, `./mm reset`.
-- `./mm stats`, `./mm '["stats","Helmet"]'`, `./mm '["stats",null,5]'`. JS accepts the same inputs.
+- `./mm stats`, `./mm '["stats","Helmet",null,true]'`, `./mm '["stats",null,5]'`. JS accepts the same inputs. For a one-off optimized export use `await window.mm(["glb",{"triangles":20000}])`.
 - `./mm recipe > model.json`, `./mm < model.json`, `./mm gltf > model.gltf`, `./mm glb > model.glb`.
 - CLI bitmap paths resolve from the working directory.

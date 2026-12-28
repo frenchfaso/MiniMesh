@@ -39,7 +39,7 @@ try {
   let total = 0
   const commands = Array.isArray(msg?.[0]) ? msg : [msg]
   function pack(name) {
-    if (/^(data:|https?:)/i.test(name) || assets.some((a) => a.name === name)) return name
+    if (/^(data:|https?:|\$)/i.test(name) || assets.some((a) => a.name === name)) return name
     const info = statSync(name)
     total += info.size
     if (!info.isFile() || total > 24 * 1024 * 1024)
@@ -54,13 +54,22 @@ try {
           ? 'bmp'
           : /^52494646.{8}57454250$/.test(head)
             ? 'webp'
-            : null
+            : bytes.subarray(0, 10).toString() === '#?RADIANCE'
+              ? 'hdr'
+              : null
     if (!mime) throw Error('Expected PNG, JPEG, WebP or BMP: ' + name)
-    assets.push({ name, data: 'data:image/' + mime + ';base64,' + bytes.toString('base64') })
+    assets.push({
+      name,
+      data:
+        (mime === 'hdr' ? 'data:application/octet-stream' : 'data:image/' + mime) +
+        ';base64,' +
+        bytes.toString('base64'),
+    })
     return name
   }
   for (const c of commands) {
-    if (c?.[0] === 'ref' && typeof c[2] === 'string') pack(c[2])
+    if (c?.[0] === 'light' && /\.hdr$/i.test(c[1])) pack(c[1])
+    else if (['image', 'ref'].includes(c?.[0]) && typeof c[2] === 'string') pack(c[2])
     else if (Array.isArray(c)) texturePaths(c, pack)
   }
 } catch (e) {

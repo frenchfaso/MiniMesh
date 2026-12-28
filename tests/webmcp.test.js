@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createHelp } from '../src/api/commands.js'
+import { createHelp, previewBatch } from '../src/api/commands.js'
 import { apply, inspect } from '../src/model/model.js'
 import { registerWebMCP, toolsFor } from '../src/api/webmcp.js'
 
@@ -35,6 +35,8 @@ test('help topics match the agent guide and return just the requested section', 
     'mesh',
     'transform',
     'materials',
+    'pbr',
+    'map_generation',
     'textures',
     'view',
     'refs',
@@ -163,13 +165,13 @@ test('query and view reject modeling operations before dispatch', async () => {
 
 test('exports are browser files, with no payload in the tool reply', async () => {
   const models = {
-    glb: { glb: btoa('glTF') },
+    glb: new TextEncoder().encode('glTF').buffer,
     gltf: { asset: { version: '2.0' } },
     recipe: [['clear']],
   }
   const files = new Map()
   const { mm_export: x } = tools(
-    (op) => models[op],
+    (op) => (op === 'recipe' ? models.recipe : { data: models[op[1]] }),
     (file, blob) => files.set(file, blob),
   )
   for (const format of Object.keys(models)) {
@@ -254,7 +256,7 @@ test('start reads a scene snapshot once and maps the command vocabulary to usabl
     ...q.inputSchema.properties.op.enum,
     ...x.inputSchema.properties.format.enum,
   ]) {
-    if (['shape', 'standalone', 'mm_exec'].includes(op)) continue
+    if (['shape', 'preview', 'mm_exec'].includes(op)) continue
     assert.match(map, new RegExp('\\b' + op + '\\b'))
   }
 })
@@ -373,4 +375,47 @@ test('only visual tools wait for a fresh frame, including after a batch read', a
 
 test('components requires a node path and points to tree for discovery', async () => {
   await assert.rejects(tools().mm_query.execute({ op: 'components' }), /tree/)
+})
+
+test('preview batches run in order, validate before effects and report runtime indices', async () => {
+  const calls = []
+  const run = async (tuple) => {
+    calls.push(tuple)
+    if (tuple[1] === 'missing') throw Error('Unknown clip')
+    return tuple[0]
+  }
+  const { mm_view, mm_exec, mm_query } = tools((list) =>
+    list[0] === 'stats' ? list : previewBatch(list, run),
+  )
+  const commands = [
+    ['view', 'perspective'],
+    ['camera', [1, 2, 3]],
+    ['seek', 'Wave', 0.79],
+  ]
+  assert.equal(await mm_view.execute({ commands }), 'seek')
+  assert.deepEqual(calls, commands)
+  assert.throws(() => mm_exec.execute({ commands }), /mm_view/)
+  assert.throws(() => mm_view.execute({ commands: [...commands, ['clear']] }), /#4.*mm_exec/)
+  assert.equal(calls.length, 3)
+  await assert.rejects(
+    mm_view.execute({ commands: [['pause'], ['seek', 'missing', 0], ['stop']] }),
+    /#2 seek.*Unknown clip/,
+  )
+  assert.equal(calls.length, 5)
+  assert.deepEqual(await mm_query.execute({ op: 'stats', rest: true, id: 'arm' }), [
+    'stats',
+    'arm',
+    undefined,
+    true,
+  ])
+})
+
+test('large WebMCP recipes stay out of context by default, full replay remains opt-in', async () => {
+  const recipe = [['clear'], ['atlas', 'i', 'data:image/png;base64,' + 'A'.repeat(18000)]]
+  const { mm_query: q } = tools(() => recipe)
+  const result = await q.execute({ op: 'recipe' })
+  assert.equal(result.tuples, 2)
+  assert.match(result.hint, /mm_export/)
+  assert.deepEqual(await q.execute({ op: 'recipe', inline: true }), recipe)
+  assert.deepEqual(await tools(() => [['clear']]).mm_query.execute({ op: 'recipe' }), [['clear']])
 })

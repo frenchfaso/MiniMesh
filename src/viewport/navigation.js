@@ -106,8 +106,10 @@ export function navigation(
     const current = visible()
     const { mode } = current[0].style
     shade.dataset.mode = mode
-    const label = current.every((v) => v.style.mode === mode) ? names[mode] : 'Mixed shading'
-    shade.title = label + ' → ' + names[next[mode]] + ' (Z)'
+    const label = current.every((v) => v.style.mode === mode)
+      ? (names[mode] ?? mode)
+      : 'Mixed shading'
+    shade.title = label + ' → ' + names[next[mode] ?? 'solid'] + ' (Z)'
     shade.setAttribute('aria-label', 'Cycle shading: ' + shade.title)
     const shaded = current.filter((v) => ['solid', 'clay'].includes(v.style.mode))
     const count = shaded.filter((v) => v.style.overlay).length
@@ -118,7 +120,7 @@ export function navigation(
     )
     grid.setAttribute('aria-pressed', String(status().grid))
   }
-  shade.onclick = () => display(['shade', 'all', next[visible()[0].style.mode]])
+  shade.onclick = () => display(['shade', 'all', next[visible()[0].style.mode] ?? 'solid'])
   overlay.onclick = () =>
     display(['overlay', 'all', overlay.getAttribute('aria-pressed') !== 'true'])
   grid.onclick = () => guides(!status().grid, status().axes)

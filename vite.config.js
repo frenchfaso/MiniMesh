@@ -3,9 +3,13 @@ import { defineConfig } from 'vite'
 import { bridge } from './tools/bridge.js'
 
 const files = {
+  'XATLAS-LICENSE.txt': ['node_modules/xatlas-wasm/LICENSE', 'text/plain'],
+  'XATLAS-NOTICE.txt': ['node_modules/xatlas-wasm/NOTICE', 'text/plain'],
+  'BVH-LICENSE.txt': ['node_modules/three-mesh-bvh/LICENSE', 'text/plain'],
   'minimesh.md': ['docs/minimesh.md', 'text/markdown'],
   'LICENSE.txt': ['LICENSE', 'text/plain'],
   'THREE-LICENSE.txt': ['node_modules/three/LICENSE', 'text/plain'],
+  'MESHOPTIMIZER-LICENSE.txt': ['docs/meshoptimizer-license.txt', 'text/plain'],
   'GAMEPAD-LICENSES.txt': ['docs/gamepad-licenses.txt', 'text/plain'],
 }
 
@@ -13,6 +17,7 @@ export default defineConfig({
   root: 'src',
   base: './',
   build: { outDir: '../dist', emptyOutDir: true },
+  optimizeDeps: { exclude: ['xatlas-wasm'] },
   server: { strictPort: true },
   resolve: { alias: [{ find: /^three$/, replacement: 'three/webgpu' }] },
   plugins: [

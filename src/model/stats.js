@@ -5,7 +5,7 @@ import { edges } from './topology.js'
 const edgeCounts = new WeakMap()
 
 // Count actual render buffers once per output, even when many fields share one surface.
-export function geometryStats(items, cache, id, top, instances = []) {
+export function geometryStats(items, cache, id, top, instances = [], rest = false) {
   if (id !== undefined && (typeof id !== 'string' || !id)) throw Error('Expected object id')
   if (top !== undefined && (!Number.isInteger(top) || top < 1 || top > 256 || id !== undefined))
     throw Error('Use top 1–256 for scene stats only')
@@ -28,7 +28,7 @@ export function geometryStats(items, cache, id, top, instances = []) {
     const tri = obj ? (obj.geometry.index?.count ?? v) / 3 : 0
     if (obj) {
       surfaces++
-      bounds.expandByObject(obj, true)
+      bounds.expandByObject(rest ? obj.clone(false) : obj, true)
     }
     vertices += v
     triangles += tri

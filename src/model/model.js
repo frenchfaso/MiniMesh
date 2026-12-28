@@ -1,3 +1,5 @@
+import { shortEffects } from '../surface/recipe.js'
+import { cellMaterial } from '../surface/sheets.js'
 import { freezeGroup, levels, resolution } from './field.js'
 import { isMotion } from '../animation/schema.js'
 import { primitive, edit, extrude, bevel, edges } from './topology.js'
@@ -15,7 +17,7 @@ const add = (a, b) => {
   check(triple(b), 'Expected XYZ triple')
   return a.map((v, i) => v + b[i])
 }
-export function apply(state, input, materials = new Map(), indices, previousMotion = []) {
+export function apply(state, input, materials = new Map(), indices, previousMotion = [], sheets) {
   let motion = previousMotion.slice()
   const palette = new Map(materials)
   const commands = Array.isArray(input?.[0]) ? input : [input]
@@ -91,11 +93,15 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
         }
         continue
       }
-      if (op === 'mat') {
+      if (op === 'mat' || op === 'pbr') {
         materialCommand(palette, items, c)
         continue
       }
-      if (['paint', 'map', 'uv'].includes(op)) {
+      if (['paint', 'map', 'uv', 'project', 'layer'].includes(op)) {
+        if ((op === 'paint' || op === 'layer') && !palette.has(a)) {
+          const spec = cellMaterial(sheets, a)
+          if (spec) palette.set(a, spec)
+        }
         const targets = id === '*' ? items : (Array.isArray(id) ? id : [id]).map(get)
         check(targets.length, 'Expected one or more objects')
         assignSurface(palette, items, targets, c)
@@ -231,6 +237,7 @@ export function inspect(items, id, kind, ids) {
   if (!o) throw Error('Unknown id ' + id)
   const { faces, vertices, ...info } = o
   if (info.mode === 'meta') info.resolution = resolution(o)
+  if (info.effects) info.effects = shortEffects(info.effects)
   if (info.map?.startsWith('data:')) info.map = 'embedded'
   if (!kind) return faces ? { ...info, v: vertices.length, f: faces.length } : info
   if (!faces) throw Error('Mesh required')

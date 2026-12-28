@@ -15,6 +15,8 @@ Open the loopback URL printed by Vite in your agent's integrated browser. A blan
 
 Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or right drag pans in any view. Scroll to zoom. Orthographic pan and zoom stay linked. Drag the dividers to resize quadrants. Double-click a view to maximize or restore it.
 
+Drag three fingers together in one view to pan when the browser reports individual touch contacts. Desktop trackpads often send a single mouse drag. On macOS, enable [three-finger drag](https://support.apple.com/en-us/102341) and press **P** in MiniMesh to pan in perspective. A move cursor indicates pan mode. Press **P** again to restore orbit, or hold **Shift** during a drag to temporarily swap actions. Orthographic views already pan on primary drag. Gestures reserved by the operating system stay with the system.
+
 | Keys | Action |
 | --- | --- |
 | `?` | Show shortcuts |
@@ -25,6 +27,7 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 | `F`, `R` | Frame geometry, or restore four equal views and reset cameras |
 | `Page Up`, `Page Down` | Resize the hovered quadrant |
 | `+`, `-`, arrows | Zoom or pan under the pointer |
+| `P` | Toggle perspective drag between orbit and pan |
 | `Shift+arrows` | Orbit in perspective |
 
 ## Save and reopen

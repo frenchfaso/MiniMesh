@@ -1,5 +1,6 @@
 import { MOUSE, TOUCH } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { threeFingerPan } from './pan.js'
 
 export function navigation(
   stage,
@@ -56,6 +57,7 @@ export function navigation(
       })
     }
     controls.addEventListener('change', invalidate)
+    threeFingerPan(el, controls)
     el.addEventListener('dblclick', () => toggle(v))
     const button = document.createElement('button')
     button.className = 'expand'
@@ -86,7 +88,14 @@ export function navigation(
     })
     stage.append(grip)
   }
+  // Desktop trackpads often report a three-finger drag as a primary mouse drag.
+  const perspective = orbit.get(views[0])
+  function panMode(enabled) {
+    perspective.mouseButtons.LEFT = enabled ? MOUSE.PAN : MOUSE.ROTATE
+    views[0].el.style.cursor = enabled ? 'move' : ''
+  }
   const home = () => {
+    panMode(false)
     previous = 'quad'
     stage.style.removeProperty('--x')
     stage.style.removeProperty('--y')
@@ -180,6 +189,9 @@ export function navigation(
     }
     if (e.repeat || (e.shiftKey && key !== 'g')) return
     switch (key) {
+      case 'p':
+        panMode(perspective.mouseButtons.LEFT !== MOUSE.PAN)
+        break
       case 'z':
         shade.click()
         break

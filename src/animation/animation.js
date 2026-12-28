@@ -175,6 +175,7 @@ function walk(rig, clip, prefix, stride, cycles = 1) {
   const root = rig.get(prefix + 'root')
   // Swing legs forward (+Z), flexing only the airborne knee. Counter-rotate
   // the ankle and lower the pelvis at double support to keep the feet level.
+  clip.walkSpeed = (2 * stride * cycles) / clip.duration
   const steps = cycles * 24
   const pelvis = []
   for (const side of ['_L', '_R']) {
@@ -315,8 +316,8 @@ export class Animation {
   capture() {
     return take(this.rig)
   }
-  restore(snapshot) {
-    blend(snapshot, 1)
+  restore(snapshot, weight = 1) {
+    blend(snapshot, weight)
     this.rig.root.updateMatrixWorld(true)
   }
   // Evaluation never integrates previous frames. A seek, a bake and a diagnostic

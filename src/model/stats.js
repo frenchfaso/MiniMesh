@@ -1,3 +1,4 @@
+import { resolution } from './field.js'
 import { Box3 } from 'three'
 import { edges } from './topology.js'
 
@@ -46,7 +47,12 @@ export function geometryStats(items, cache, id, top) {
       groups.set(o.group, (groups.get(o.group) ?? 0) + 1)
     }
   }
-  for (const [group, size] of groups) count('g:' + group, { group, fields: size })
+  for (const [group, size] of groups)
+    count('g:' + group, {
+      group,
+      fields: size,
+      resolution: resolution(items.find((o) => o.mode === 'meta' && o.group === group)),
+    })
 
   const xyz = (v) => v.toArray().map((x) => +x.toFixed(5))
   const result = {
@@ -55,7 +61,8 @@ export function geometryStats(items, cache, id, top) {
     bounds: bounds.isEmpty() ? null : [xyz(bounds.min), xyz(bounds.max)],
   }
   if (selected?.mode === 'mesh') return { id, sub: selected.sub, cage, ...result }
-  if (selected) return { id, group: selected.group, fields, ...result }
+  if (selected)
+    return { id, group: selected.group, fields, resolution: resolution(selected), ...result }
   if (top) result.top = rows.sort((a, b) => b.triangles - a.triangles).slice(0, top)
   return { n: items.length, meshes, fields, groups: groups.size, surfaces, cage, ...result }
 }

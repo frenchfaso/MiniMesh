@@ -1,3 +1,4 @@
+import { freezeGroup, levels, resolution } from './field.js'
 import { isMotion } from '../animation/schema.js'
 import { primitive, edit, extrude, bevel, edges } from './topology.js'
 import { assignSurface, inheritSurface, materialCommand } from './materials.js'
@@ -54,6 +55,34 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
       if (isMotion(op)) {
         if (op === 'unrig') motion = []
         else motion.push({ tuple: c, index: indices?.[index] ?? index })
+        continue
+      }
+      if (op === 'res' || op === 'freeze') {
+        const fields = items.filter((o) => o.mode === 'meta' && o.group === name)
+        check(fields.length, 'Unknown field group ' + name)
+        if (op === 'res') {
+          check(
+            a === null || (Number.isInteger(a) && a >= 0 && a < levels.length),
+            'Expected level 0–4 or null for the original resolution',
+          )
+          if (resolution(fields[0]) !== resolution({ res: a })) {
+            check(
+              !motion.some(
+                ({ tuple: [cmd, target] }) =>
+                  target === '@' + name && ['weights', 'morph'].includes(cmd),
+              ),
+              'Set resolution before weights or morphs, or unrig first',
+            )
+          }
+          for (const field of fields) {
+            if (a === null) delete field.res
+            else field.res = a
+          }
+        } else {
+          const frozen = freezeGroup(fields, a ?? name)
+          for (const field of fields) items.splice(items.indexOf(field), 1)
+          insert(frozen)
+        }
         continue
       }
       if (op === 'mat') {
@@ -161,7 +190,10 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
               scale: size(f ?? 1),
             })
           } else throw Error('Unknown command ' + op)
-          check(o.faces.length * 4 ** o.sub <= 100000, 'Too many faces')
+          check(
+            o.faces.length * 4 ** o.sub <= (o.shape === 'frozen' && !o.sub ? 600000 : 100000),
+            'Too many faces. Lower the resolution before freezing or reduce subdivision',
+          )
         }
       }
       for (const o of items) {
@@ -186,10 +218,12 @@ export function inspect(items, id, kind, ids) {
   const o = items.find((o) => o.id === id)
   if (!o) throw Error('Unknown id')
   const { faces, vertices, ...info } = o
+  if (info.mode === 'meta') info.resolution = resolution(o)
   if (info.map?.startsWith('data:')) info.map = 'embedded'
   if (!kind) return faces ? { ...info, v: vertices.length, f: faces.length } : info
   if (!faces) throw Error('Mesh required')
-  const data = { face: faces, vertex: vertices, edge: edges(o).map((e) => e.ends) }[kind]
+  const data =
+    kind === 'edge' ? edges(o).map((e) => e.ends) : { face: faces, vertex: vertices }[kind]
   if (!Array.isArray(data)) throw Error('Invalid kind')
   return (ids ?? data.map((_, i) => i)).map((i) => {
     check(

@@ -47,7 +47,7 @@ export function toolsFor(run, guide, save = download) {
   return [
     tool(
       'mm_exec',
-      'Model, rig or animate in one atomic batch. See help animation for clips. Bare shapes fuse. Use mesh for separate parts. Returns {n,tri}. Screenshot this tab after each pass. See mm_query help topics commands or techniques.',
+      'Model, rig or animate in one atomic batch. See help animation for clips. Bare shapes fuse. Use res for field density and freeze for editable triangles. Use mesh for separate parts. Returns {n,tri}. Screenshot this tab after each pass. See mm_query help topics commands or techniques.',
       {
         commands: tupleList(
           'Example [["mesh","body","box"],["bev",".",0.15],["sub",".",2],["frame"]]. "." targets the last part. Frame last. Undo/redo alone, e.g. [["undo",2]].',
@@ -151,7 +151,7 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_view',
-      'Preview motion with play, pause, stop, seek, sheet or debug alone (help playback). Run view, camera, guides or reset alone. Batch shade, overlay, ref, fitrefs, pan, zoom, ortho and optional final frame. See help topics view and refs.',
+      'Try controller for gamepad or keyboard Play Mode. Send controller, play, pause, stop, seek, sheet or debug alone (help playback). Run view, camera, guides or reset alone. Batch shade, overlay, ref, fitrefs, pan, zoom, ortho and optional final frame. See help topics view and refs.',
       {
         commands: tupleList(
           'Example [["view","quad",true]] to frame, or [["shade","all","clay"],["overlay","all",true]] to inspect edges.',

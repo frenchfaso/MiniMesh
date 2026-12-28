@@ -218,3 +218,27 @@ main[data-sheet] {
 main[data-sheet] > * {
   visibility: hidden;
 }
+
+#controller[hidden] {
+  display: none;
+}
+#playing {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  color: #ede8ff;
+  background: #23242eee;
+  border: 1px solid #d6d1ff22;
+  border-radius: 12px;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+  padding: 5px 12px;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 90vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

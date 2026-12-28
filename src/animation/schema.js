@@ -43,6 +43,7 @@ export const animationGroups = {
   diagnostics: ['fix mode target options?'],
 }
 export const playbackCommands = [
+  'controller options?',
   'play clip speed?',
   'seek clip seconds',
   'pause',

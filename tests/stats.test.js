@@ -22,6 +22,7 @@ test('stats for an empty scene and an empty field group', () => {
     id: 'cut',
     group: 'main',
     fields: 1,
+    resolution: 76,
     vertices: 0,
     triangles: 0,
     bounds: null,
@@ -35,6 +36,7 @@ test('WebMCP stats distinguish cage and evaluated geometry, even with a matching
       ['mesh', 'main', 'box', [5, 0, 0]],
       ['sub', '.', 1],
       ['sphere', 'head'],
+      ['res', 'main', 0],
       ['sphere', 'ear', [0.75, 0.8, 0], 0.5],
     ],
   )
@@ -79,7 +81,13 @@ test('WebMCP stats distinguish cage and evaluated geometry, even with a matching
   assert.equal(all.triangles, part.triangles + head.triangles)
   assert.equal(all.vertices, part.vertices + head.vertices)
   assert.deepEqual(all.top, [
-    { group: 'main', fields: 2, vertices: head.vertices, triangles: head.triangles },
+    {
+      group: 'main',
+      fields: 2,
+      resolution: 32,
+      vertices: head.vertices,
+      triangles: head.triangles,
+    },
   ])
   await assert.rejects(stats({ id: 'missing' }), /Unknown id/)
   await assert.rejects(stats({ top: 0 }), /top/)

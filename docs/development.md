@@ -13,7 +13,7 @@ Open the loopback URL printed by Vite in your agent's integrated browser. A blan
 
 ## Inspect the scene
 
-Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or right drag pans in any view. Scroll to zoom. Orthographic pan and zoom stay linked. Drag the dividers to resize quadrants. Double-click a view to maximize or restore it.
+Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or right drag pans in any view. Shift-drag pans in perspective. Scroll to zoom. Orthographic pan and zoom stay linked. Drag the dividers to resize quadrants. Double-click a view to maximize or restore it.
 
 | Keys | Action |
 | --- | --- |
@@ -26,6 +26,20 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 | `Page Up`, `Page Down` | Resize the hovered quadrant |
 | `+`, `-`, arrows | Zoom or pan under the pointer |
 | `Shift+arrows` | Orbit in perspective |
+
+## Play Mode
+
+With a character and animation clips loaded, press **Enter**, press **Start** on a standard gamepad, or click the gamepad icon. Focus the tab and press a controller button to let the browser detect it. Press **Esc** to return to your original view. The preview treats the scene as one character and works best with in-place clips.
+
+| Gamepad | Keyboard or mouse | Action |
+| --- | --- | --- |
+| Left stick / D-pad | WASD | Walk, run at full stick deflection |
+| Right stick | Drag | Orbit the follow camera |
+| RT / LT | Shift / C | Sprint / slow motion |
+| A / B / X / Y | Space / K / J / L | Jump / dodge / attack / interact |
+| LB / RB | Q / E | Try the previous or next clip |
+
+Actions depend on available clips. With Idle, Walk and Wave, press A or Space to wave. See [playback](minimesh.md#playback) for custom bindings.
 
 ## Save and reopen
 

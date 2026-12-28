@@ -30,8 +30,12 @@ export function distance(o) {
       m[2] * x + m[6] * y + m[10] * z + m[14],
     )
 }
-let mc
-export function surface(objects, res = 72) {
+export const levels = [32, 64, 96, 128, 192]
+export const resolution = (field) => levels[field?.res] ?? 76
+
+let mc,
+  capacity = 0
+export function surface(objects, res = resolution(objects[0])) {
   const nodes = objects.slice().sort((a, b) => Number(a.subtract) - Number(b.subtract))
   if (!nodes.length || nodes[0].subtract) return null
   const bounds = new Box3()
@@ -53,7 +57,11 @@ export function surface(objects, res = 72) {
   const center = bounds.getCenter(vec([0, 0, 0])),
     side = Math.max(...bounds.getSize(vec([0, 0, 0])).toArray())
   const radius = ((side / 2 + pad * 0.55) * res) / (res - 6)
-  if (!mc) mc = new MarchingCubes(res, undefined, false, false, 200000)
+  const needed = res > 128 ? 600000 : res > 96 ? 300000 : 200000
+  if (capacity !== needed) {
+    mc = new MarchingCubes(res, undefined, false, false, needed)
+    capacity = needed
+  }
   if (mc.resolution !== res) mc.init(res)
   const step = (2 * radius) / res,
     origin = center.clone().addScalar(-radius)
@@ -74,7 +82,8 @@ export function surface(objects, res = 72) {
         }
   }
   mc.update()
-  if (mc._overflow) throw Error('Surface capacity exceeded')
+  if (mc._overflow)
+    throw Error('Surface capacity exceeded. Lower the group resolution or split the fields')
   const count = mc.geometry.drawRange.count
   if (!count) return null
   const g = new BufferGeometry()
@@ -88,4 +97,47 @@ export function surface(objects, res = 72) {
     )
   g.setIndex(Array.from(mc.geometry.index.array.subarray(0, count)))
   return g.scale(radius, radius, radius).translate(...center.toArray())
+}
+
+// Keep the group origin and texture projection. Collapse coincident grid
+// intersections before turning the indexed surface into an editable cage.
+export function freezeGroup(fields, id) {
+  const geometry = surface(fields)
+  if (!geometry) throw Error('Cannot freeze an empty field group')
+  try {
+    const { position } = geometry.attributes
+    const index = geometry.index.array
+    const vertices = [],
+      faces = [],
+      unique = new Map()
+    const ids = new Uint32Array(position.count)
+    for (let i = 0; i < position.count; i++) {
+      const v = [position.getX(i), position.getY(i), position.getZ(i)]
+      const key = v.join(',')
+      if (!unique.has(key)) unique.set(key, vertices.push(v) - 1)
+      ids[i] = unique.get(key)
+    }
+    for (let i = 0; i < index.length; i += 3) {
+      const a = ids[index[i]],
+        b = ids[index[i + 1]],
+        c = ids[index[i + 2]]
+      if (a !== b && b !== c && c !== a) faces.push([a, b, c])
+    }
+    if (!faces.length) throw Error('No editable triangles in group')
+    const result = {
+      id,
+      mode: 'mesh',
+      shape: 'frozen',
+      vertices,
+      faces,
+      sub: 0,
+      p: [0, 0, 0],
+      s: [1, 1, 1],
+      r: [0, 0, 0],
+    }
+    for (const k of ['mat', 'map', 'uv']) if (fields[0][k] !== undefined) result[k] = fields[0][k]
+    return result
+  } finally {
+    geometry.dispose()
+  }
 }

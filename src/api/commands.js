@@ -3,7 +3,12 @@ import { animationGroups, playbackOps, playbackCommands, isMotion } from '../ani
 // Each trailing argument marked with ? is optional.
 export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
 const groups = {
-  meta: ['shape id P? S? blend? sign? R? group?', 'blend id width sign?'],
+  meta: [
+    'shape id P? S? blend? sign? R? group?',
+    'blend id width sign?',
+    'res group level',
+    'freeze group newId?',
+  ],
   mesh: [
     'mesh id shape P? S? R?',
     'ex id faces distance',
@@ -133,7 +138,7 @@ export function createHelp(guide) {
 export function appendRecipe(state, edits) {
   const cut = edits.findLastIndex((c) => c[0] === 'clear')
   if (cut >= 0) return edits.slice(cut + 1)
-  const first = edits.find((c) => c[0] !== 'mat' && !isMotion(c[0]))
+  const first = edits.find((c) => c[0] !== 'mat' && c[0] !== 'res' && !isMotion(c[0]))
   if (first?.[1] === '.' && state.items.length) first[1] = state.items.at(-1).id
   return state.recipe.concat(edits)
 }

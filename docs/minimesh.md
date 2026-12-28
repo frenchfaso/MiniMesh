@@ -7,7 +7,7 @@ Discover tools on this tab. `mm_query({"op":"start"})` gives status and this map
 | Topic | Operations |
 | --- | --- |
 | basics | mm_query status list get help start |
-| meta | fuse sphere box capsule cylinder cone torus blend |
+| meta | fuse sphere box capsule cylinder cone torus blend res freeze |
 | mesh | mesh ex edit bev sub |
 | transform | set move rotate scale copy mirror array del clear |
 | materials | mat paint materials |
@@ -24,7 +24,7 @@ Discover tools on this tab. `mm_query({"op":"start"})` gives status and this map
 | motion | sine spin bounce spring path mix walk reach grab |
 | retarget | retarget |
 | diagnostics | fix |
-| playback | play seek pause stop sheet debug |
+| playback | play seek pause stop sheet debug controller |
 | export | mm_export recipe glb gltf |
 | recovery | undo redo |
 
@@ -145,7 +145,10 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 
 ## Meta
 
-- Meta for organic shapes: `[shape,id,P,S,blend,sign,R,group]`. Shapes sphere, box, capsule, cylinder, cone, torus. Sphere S is radius. Each group (default "main") merges additions in order, then cuts with "-" fields. Blend is the incoming smooth-union/cut width in world units, default 0.4, zero sharp. The first positive field provides the seed. Use `["blend",id,width,sign]` to revise. Keep distant parts in separate groups, since each group shares a 76³ sampling grid. Features thinner than a few cells can vanish.
+- Meta for organic shapes: `[shape,id,P,S,blend,sign,R,group]`. Shapes sphere, box, capsule, cylinder, cone, torus. Sphere S is radius. Each group (default "main") merges additions in order, then cuts with "-" fields. Blend is the incoming smooth-union/cut width in world units, default 0.4, zero sharp. The first positive field provides the seed. Use `["blend",id,width,sign]` to revise. Keep distant parts in separate groups, since each group shares a sampling grid (default 76³). Features thinner than a few cells can vanish.
+
+- `["res","main",1]` sets the whole group to level 0–4 (32³, 64³, 96³, 128³, 192³). Use null for 76³. Set after the first field. Later fields in that group inherit it. Block out at 0–1, refine at 2, reserve 3–4 for close-ups. Sampling cost grows cubically. Inspect `{"op":"stats","id":"body"}` by field ID for resolution and triangle count. Set resolution before skin weights and morphs because vertex IDs change.
+- `["freeze","main","shell"]` replaces the group including cuts with one editable triangle mesh. Output ID defaults to the group name. The mesh keeps its material, projection and world origin. Undo restores the fields. Freeze before rigging. For a first polygon pass try `[["res","main",0],["freeze","main","shell"]]` then query selected faces. High levels create dense cages and may exceed the subdivision budget. Keep fields live if you only need export or skinning.
 
 ## Mesh
 
@@ -297,6 +300,10 @@ Send one tuple per `mm_view` call. Preview is transient. Use `mm_query({"op":"pl
 - `{"commands":[["sheet","Wave",6,"front"]]}` shows 2–16 synchronized samples in perspective (default), front, top or left. Screenshot this tab. Loop sheets omit the duplicate endpoint.
 - `["seek","Wave",0.5]` pauses at a time. `["play","Wave",0.5]` resumes at half speed. Default speed 1. `["pause"]` holds the pose. `["stop"]` restores rest. Play, seek or stop exits a sheet.
 - `["debug",{"bones":true,"ik":true,"trails":["hand_L"],"onion":0.1}]` overlays joints, targets, paths and neighbor poses at ±0.1 s in regular views. Use a subset or `["debug",{}]` to clear.
+
+- `mm_view({"commands":[["controller"]]})` enters Play Mode for a single character. `["controller",false]` exits. Use in-place clips and isolate the character, since the preview moves the whole scene. The camera follows. Input, travel and bindings stay out of recipes and exports. Exiting restores the previous layout, pose and playback.
+- Name clips Idle, Walk, Run, Jump, Dodge, Attack and Interact for automatic matching. Other clips fill free actions in order A, X, Y, B. Idle / Walk / Wave maps Wave to A. Buttons trigger once and return to locomotion. Use `["controller",{"a":"Wave","x":"Dance","speed":3}]` to override. Keys idle, walk, run, a, b, x, y accept a clip name or null to disable a slot. Speed is walking units per second. It follows the stride and cycle duration of procedural walk clips or defaults to 0.9 times the model height.
+- Query `{"op":"playback"}` for current clip, mapping, speed, offset and standard gamepad availability. Enter or Start toggles Play Mode. WASD or left stick moves, mouse or right stick orbits, Shift or RT sprints, C or LT slows time. Space/K/J/L trigger A/B/X/Y. Q/E or LB/RB cycle clips. Esc exits.
 
 ## Examples
 

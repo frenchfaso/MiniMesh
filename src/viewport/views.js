@@ -250,6 +250,7 @@ function resize() {
 }
 export function layout(kind, fit = false) {
   if (!['quad', 'wide', ...specs.map((s) => s[0])].includes(kind)) throw Error('Unknown view')
+  playback.leave()
   playback.exitSheet()
   current = kind
   const single = !['quad', 'wide'].includes(kind)
@@ -400,5 +401,6 @@ export async function setup() {
     },
   })
   layout('quad')
+  playback.connect({ world, layout, status })
   new ResizeObserver(resize).observe(stage)
 }

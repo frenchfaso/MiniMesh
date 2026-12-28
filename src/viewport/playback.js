@@ -1,3 +1,4 @@
+import { createPlayMode } from './play-mode.js'
 import { Box3, Vector3, MeshBasicMaterial, DoubleSide } from 'three/webgpu'
 import { check, finite, record, round } from '../animation/schema.js'
 import { position, vec } from '../animation/rig.js'
@@ -14,6 +15,7 @@ const ghosts = [0x629eff, 0xffac76].map(
     }),
 )
 export function createPlayback(stage, views, invalidate) {
+  let controller
   let animation = null,
     clip = null,
     time = 0,
@@ -27,7 +29,21 @@ export function createPlayback(stage, views, invalidate) {
   canvas.hidden = true
   document.body.append(canvas)
   const ctx = canvas.getContext('2d')
+  function connect(options) {
+    controller = createPlayMode({
+      ...options,
+      views,
+      invalidate,
+      animation: () => animation,
+      resume: () => {
+        stamp = performance.now()
+        invalidate()
+      },
+    })
+  }
   function info() {
+    const active = controller?.info()
+    if (active) return { clip: active.clip, time: active.time, playing: true, controller: active }
     return {
       clip: clip?.name ?? null,
       time: round(time),
@@ -51,11 +67,13 @@ export function createPlayback(stage, views, invalidate) {
     animation?.reset()
   }
   function install(next) {
+    controller?.exit()
     const old = animation
     animation = next
     debug = {}
     stop()
     old?.rig.dispose()
+    controller?.refresh()
   }
   function buildTrails() {
     trails = []
@@ -72,6 +90,11 @@ export function createPlayback(stage, views, invalidate) {
     }
   }
   function command([op, name, a, b]) {
+    if (op === 'controller') {
+      controller.start(name)
+      return info()
+    }
+    controller.exit()
     if (op === 'stop') stop()
     else if (op === 'pause') speed = 0
     else if (op === 'debug') {
@@ -136,6 +159,10 @@ export function createPlayback(stage, views, invalidate) {
   }
 
   function begin() {
+    if (controller?.tick()) {
+      canvas.hidden = true
+      return
+    }
     if (speed) {
       const now = performance.now()
       time += (Math.max(0, now - stamp) * speed) / 1000
@@ -219,7 +246,7 @@ export function createPlayback(stage, views, invalidate) {
   }
 
   function onion(renderer, scene, camera) {
-    if (!debug.onion || !clip) return
+    if (controller?.active || !debug.onion || !clip) return
     const pose = animation.capture(),
       previous = scene.overrideMaterial
     try {
@@ -316,6 +343,8 @@ export function createPlayback(stage, views, invalidate) {
     return true
   }
   return {
+    connect,
+    leave: () => controller?.exit(),
     install,
     command,
     info,

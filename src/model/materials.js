@@ -80,7 +80,8 @@ export function assignSurface(palette, items, targets, [op, , value, ...options]
 export function inheritSurface(o, items) {
   if (o.mode !== 'meta') return
   const group = items.find((v) => v.mode === 'meta' && v.group === o.group)
-  if (group) for (const k of ['mat', 'map', 'uv']) if (group[k] !== undefined) o[k] = group[k]
+  if (group)
+    for (const k of ['mat', 'map', 'uv', 'res']) if (group[k] !== undefined) o[k] = group[k]
 }
 
 // Normalize disk images supplied by the CLI before committing the recipe.

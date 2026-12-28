@@ -79,7 +79,7 @@ export function rebuild({ items, palette, images, motion }) {
     return tex
   }
   function finish(o, spec) {
-    const flat = o.mode === 'mesh' && !o.sub
+    const flat = o.mode === 'mesh' && !o.sub && o.shape !== 'frozen'
     const key = JSON.stringify([o.mat, flat, spec])
     if (nextFinishes.has(key)) return nextFinishes.get(key)
     const params = { ...spec }
@@ -131,7 +131,7 @@ export function rebuild({ items, palette, images, motion }) {
       next.set(key, { signature, obj: prev.obj, material })
       return
     }
-    const geometry = mesh ? polygon(o) : surface(nodes, 76)
+    const geometry = mesh ? polygon(o) : surface(nodes)
     const obj = geometry ? new T.Mesh(geometry, material) : null
     next.set(key, { signature, obj, material })
     if (!obj) return

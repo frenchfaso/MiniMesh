@@ -74,6 +74,19 @@
         </svg>
       </button>
       <button
+        hidden
+        id="controller"
+        aria-label="Play Mode"
+        aria-pressed="false"
+        aria-keyshortcuts="Enter"
+        title="Play Mode (Enter or Start)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 6h10c3 0 4 5 5 11 0 3-3 3-5 0l-2-2H9l-2 2c-2 3-5 3-5 0C3 11 4 6 7 6Z" />
+          <path d="M6 11h4m-2-2v4m7-1h.1m2-2h.1" />
+        </svg>
+      </button>
+      <button
         id="help"
         aria-label="Keyboard shortcuts"
         title="Keyboard shortcuts (?)"
@@ -84,6 +97,7 @@
         </svg>
       </button>
     </nav>
+    <output hidden id="playing"></output>
     <dialog aria-labelledby="shortcuts">
       <h2 id="shortcuts">Keyboard shortcuts</h2>
       <button aria-label="Close shortcuts" title="Close (Esc)" autofocus>
@@ -110,8 +124,16 @@
         <dd>PgUp / PgDn</dd>
         <dt>Zoom</dt>
         <dd>+ / −</dd>
+        <dt>Play Mode with clips</dt>
+        <dd>Enter / Start</dd>
+        <dt>Move / sprint / slow motion</dt>
+        <dd>WASD / Shift / C</dd>
+        <dt>Actions A / B / X / Y</dt>
+        <dd>Space / K / J / L</dd>
+        <dt>Cycle clips</dt>
+        <dd>Q E / LB RB</dd>
         <dt>Pan</dt>
-        <dd>Arrows</dd>
+        <dd>Shift drag / Arrows</dd>
         <dt>Orbit perspective</dt>
         <dd>Shift Arrows</dd>
         <dt>Exit single view / close</dt>

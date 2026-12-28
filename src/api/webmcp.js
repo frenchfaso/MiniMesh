@@ -47,7 +47,7 @@ export function toolsFor(run, guide, save = download) {
   return [
     tool(
       'mm_exec',
-      'Edit this tab in one atomic batch. Bare shapes fuse. Use mesh for separate parts. Returns {n,tri}. Screenshot this tab after each pass. See mm_query help topics commands or techniques.',
+      'Model, rig or animate in one atomic batch. See help animation for clips. Bare shapes fuse. Use mesh for separate parts. Returns {n,tri}. Screenshot this tab after each pass. See mm_query help topics commands or techniques.',
       {
         commands: tupleList(
           'Example [["mesh","body","box"],["bev",".",0.15],["sub",".",2],["frame"]]. "." targets the last part. Frame last. Undo/redo alone, e.g. [["undo",2]].',
@@ -66,6 +66,12 @@ export function toolsFor(run, guide, save = download) {
       'Start here with {"op":"start"} for scene status, command map and first example. {"op":"help","topic":"commands"} lists tuple signatures. Use techniques to choose a workflow. list gives IDs, get reads one part or cage rows, stats reports geometry costs.',
       {
         op: choices(
+          'animation',
+          'rig',
+          'pose',
+          'weights',
+          'diagnostics',
+          'playback',
           'start',
           'status',
           'stats',
@@ -76,11 +82,22 @@ export function toolsFor(run, guide, save = download) {
           'recipe',
           'help',
         ),
+        clip: { type: 'string', description: 'Clip name for animation, pose or diagnostics.' },
+        time: { type: 'number', minimum: 0, description: 'Pose time in seconds.' },
+        feet: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Diagnostic contact markers.',
+        },
+        floor: { type: 'number' },
+        threshold: { type: 'number', minimum: 0 },
+        samples: { type: 'integer', minimum: 2, maximum: 600 },
         topic: { ...choices(...help.topics), description: 'One help section. Defaults to start.' },
         id: {
           type: 'string',
           minLength: 1,
-          description: 'Object ID from list. Required for get. Optional for stats or materials.',
+          description:
+            'Part or rig node. Required for get and weights. Optional for pose, rig, stats or materials.',
         },
         top: {
           type: 'integer',
@@ -91,12 +108,28 @@ export function toolsFor(run, guide, save = download) {
         kind: choices('vertex', 'edge', 'face'),
         ids: {
           type: 'array',
-          description: 'Zero-based get rows. Specify kind. Omit for all rows.',
+          description: 'Zero-based get rows with kind, or 1–128 render vertex indices for weights.',
           items: { type: 'integer', minimum: 0 },
         },
       },
       ['op'],
-      async ({ op, id, top, kind, ids, topic = 'start' }) => {
+      async ({
+        op,
+        id,
+        top,
+        kind,
+        ids,
+        topic = 'start',
+        clip,
+        time,
+        feet,
+        floor,
+        threshold,
+        samples,
+      }) => {
+        if (op === 'playback') return run('playback')
+        if (['animation', 'rig', 'pose', 'weights', 'diagnostics'].includes(op))
+          return run([op, { id, ids, clip, time, feet, floor, threshold, samples }])
         if (op === 'start') return { ...(await run('status')), guide: help.read() }
         if (op === 'help') return help.read(topic)
         if (op === 'materials') return run(['materials', id])
@@ -118,7 +151,7 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_view',
-      'Adjust previews only. Run view, camera, guides or reset alone. Batch shade, overlay, ref, fitrefs, pan, zoom, ortho and optional final frame. See help topics view and refs.',
+      'Preview motion with play, pause, stop, seek, sheet or debug alone (help playback). Run view, camera, guides or reset alone. Batch shade, overlay, ref, fitrefs, pan, zoom, ortho and optional final frame. See help topics view and refs.',
       {
         commands: tupleList(
           'Example [["view","quad",true]] to frame, or [["shade","all","clay"],["overlay","all",true]] to inspect edges.',
@@ -135,7 +168,7 @@ export function toolsFor(run, guide, save = download) {
     ),
     tool(
       'mm_export',
-      'Download a baked GLB/glTF or editable recipe JSON before reload. Name omits extension. Returns filename and size. Verify download in the browser.',
+      'Download GLB/glTF with baked animation clips or editable recipe JSON before reload. Name omits extension. Returns filename and size. Verify download in the browser.',
       {
         format: choices('glb', 'gltf', 'recipe'),
         name: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,80}$' },

@@ -36,10 +36,40 @@ function wire(obj, material) {
   const g = obj.geometry
   let lines = wires.get(g)
   if (!lines) {
-    lines = new T.LineSegments(wireGeometry(g), material)
+    let edges
+    if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
+      edges = new T.BufferGeometry()
+      edges.setAttribute('position', g.attributes.position.clone())
+      const indices = [],
+        seen = new Set(),
+        n = g.attributes.position.count
+      const a = g.index.array
+      for (let i = 0; i < a.length; i += 3)
+        for (let j = 0; j < 3; j++) {
+          const s = a[i + j],
+            t = a[i + ((j + 1) % 3)]
+          const key = Math.min(s, t) * n + Math.max(s, t)
+          if (!seen.has(key)) {
+            seen.add(key)
+            indices.push(s, t)
+          }
+        }
+      edges.setIndex(indices)
+    } else edges = wireGeometry(g)
+    lines = new T.LineSegments(edges, material)
     lines.matrixAutoUpdate = false
     wires.set(g, lines)
     g.addEventListener('dispose', () => lines.geometry.dispose())
+  }
+  if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
+    const attr = lines.geometry.attributes.position,
+      p = new T.Vector3()
+    for (let i = 0; i < attr.count; i++) {
+      obj.getVertexPosition(i, p)
+      attr.setXYZ(i, p.x, p.y, p.z)
+    }
+    attr.needsUpdate = true
+    lines.frustumCulled = false
   }
   lines.material = material
   lines.matrix.copy(obj.matrixWorld)
@@ -104,12 +134,16 @@ export function drawView(renderer, scene, world, v) {
     })
     v.xray.opacity = opacity
   }
-  const originals = world.children.map((obj) => obj.material)
+  const meshes = []
+  world.traverse((o) => {
+    if (o.isMesh) meshes.push(o)
+  })
+  const originals = meshes.map((obj) => obj.material)
   const lines = []
   const visible = world.visible
   try {
     if (drawEdges) world.updateMatrixWorld()
-    for (const obj of world.children) {
+    for (const obj of meshes) {
       if (mode === 'clay') obj.material = clay[Number(obj.material.flatShading)]
       if (mode === 'xray') obj.material = v.xray
       if (drawEdges) {
@@ -125,7 +159,7 @@ export function drawView(renderer, scene, world, v) {
     renderer.render(scene, v.camera)
   } finally {
     world.visible = visible
-    world.children.forEach((obj, i) => (obj.material = originals[i]))
+    meshes.forEach((obj, i) => (obj.material = originals[i]))
     for (const edge of lines) scene.remove(edge)
   }
 }

@@ -2,39 +2,45 @@
 
 ## Start
 
-Use WebMCP tools discovered in this tab. Rediscover after navigation. `mm_query({"op":"start"})` returns status plus this map. If `n` > 0, list IDs first. Preserve existing work. Reload clears the scene.
-
-**Command map** · Use `mm_query({"op":"help","topic":"mesh"})` with any topic below. Send modeling tuples via `mm_exec`.
+Discover tools on this tab. `mm_query({"op":"start"})` gives status and this map. If n > 0, list IDs first. Reload clears work. Ask `{"op":"help","topic":"mesh"}` for one topic.
 
 | Topic | Operations |
 | --- | --- |
-| basics | mm_query · status, list, get, help, start |
-| meta | Fuse or cut · sphere, box, capsule, cylinder, cone, torus, blend |
-| mesh | Separate parts · mesh, ex (extrude), edit, bev (bevel), sub (subdivide) |
-| transform | set, move, rotate, scale, copy, mirror, array, del, clear |
-| materials | mat, paint · query materials |
-| textures | map, uv |
-| view | mm_view · view, camera, guides, reset, frame, shade, overlay, ortho, pan, zoom |
-| refs | ref, fitrefs · query refs |
-| stats | query stats · bounds, geometry costs |
-| export | mm_export · recipe, glb, gltf |
-| recovery | undo, redo · optional step count, e.g. `["undo",2]` |
+| basics | mm_query status list get help start |
+| meta | fuse sphere box capsule cylinder cone torus blend |
+| mesh | mesh ex edit bev sub |
+| transform | set move rotate scale copy mirror array del clear |
+| materials | mat paint materials |
+| textures | map uv |
+| view | mm_view view camera guides reset frame shade overlay ortho pan zoom |
+| refs | ref fitrefs refs |
+| stats | stats |
+| animation | clip keys drop bake unrig |
+| rig | bone parent pivot autorig |
+| poses | pose poses flip |
+| ik | ik pole limit |
+| constraints | lookat follow attach pin distance copyrot |
+| deformation | skin weights morph |
+| motion | sine spin bounce spring path mix walk reach grab |
+| retarget | retarget |
+| diagnostics | fix |
+| playback | play seek pause stop sheet debug |
+| export | mm_export recipe glb gltf |
+| recovery | undo redo |
 
-**First pass** · +Y up, +Z front, XYZ degrees. Unit box spans −1 to +1. Unique IDs. `"."` targets the last part touched within a batch. For an empty scene send this to `mm_exec`.
+**First pass** · +Y up, +Z front, XYZ degrees. Unit box spans −1 to +1. Unique IDs. "." targets the last part in a batch. Empty scene example for `mm_exec`
 
 ```json
 {"commands":[["mesh","shell","box",null,[1,0.65,0.5]],["bev",".",0.2],["sub",".",2],["frame"]]}
 ```
 
-- Send one batch per visual pass. Result `{n,tri}` counts editable items and triangles. Screenshot **the same tab**. Compare perspective and front above top and left. Adjust by ID. Keep framing stable.
-- Ask for `techniques` to choose a workflow, `commands` for signatures, or a specific topic above. For errors see `recovery`.
-- Check `mm_query({"op":"stats","top":3})` before export. Use `mm_export` with `{"format":"recipe"}` for editing or `{"format":"glb"}` for delivery.
+Batch one visual pass. Result {n,tri} counts editable items and triangles. Screenshot this tab. Compare perspective, front, top and left. Adjust by ID. Read `techniques` for workflow or `commands` for signatures. Check stats before export. Save recipe for edits and glb for delivery.
 
 ## Recovery
 
 - An invalid tuple aborts the batch. `#3` means the third tuple including preview commands. Fix it and resend the complete failed batch. Undo would revert a previous success.
 - A timeout has an unknown outcome. Check `mm_query({"op":"list"})` or `{"op":"get","id":"shell"}` before retrying. Repeating a relative edit can move a part twice.
-- If a successful pass looks wrong, send `mm_exec({"commands":[["undo"]]})` alone. Redo works the same way. History tracks up to 48 model passes per tab. Edits to geometry, materials and UVs share a history. A new successful edit discards redo. Preview changes and rejected batches leave history intact. Reload loses history.
+- If a successful pass looks wrong, send `mm_exec({"commands":[["undo"]]})` alone. Redo works the same way. History tracks up to 48 model passes per tab. Edits to geometry, materials, UVs and motion share a history. A new successful edit discards redo. Preview changes and rejected batches leave history intact. Reload loses history.
 - Read `undo` and `redo` in start or status before jumping several passes. `{"commands":[["undo",3]]}` goes back three passes in one rebuild. `{"commands":[["redo",3]]}` restores them. A multi-step request exceeding the available count fails without changes. A single step at the limit returns `applied:0`. Results include applied steps, remaining undo/redo counts, n and tri.
 - If an ID is missing, check the tab, spelling and case. Query face IDs again after topology edits. A field cannot be beveled or subdivided. Use a mesh for those operations.
 - If `n` is positive but `tri` is zero, check for a field group with only cuts or a cut that removed the entire surface. If triangles exist, inspect `{"op":"refs"}` for opacity, then frame the model unless matching a calibrated sheet.
@@ -56,12 +62,18 @@ Choose per part. Fetch only the relevant topic with `mm_query({"op":"help","topi
 | Triangle budget | Rank surfaces, test one lower subdivision level and compare screenshots | `stats` |
 | Paint, metal, glass-like opacity, glowing features | Name a finish, assign it to multiple IDs | `materials` |
 | Printed panels, tiles, wraps and PBR images | Apply a bitmap and choose an automatic projection | `textures` |
+| Doors, props, rotating mechanisms | Set a pivot, then key one local axis | `animation` |
+| Articulated character | Match joints, check bones, key poses | `rig` |
+| Flexible body or expressions | Bind skin or define morph targets | `deformation` |
+| Plant a foot or reach for an object | Use a target and pole | `ik` |
+| In-place walk or idle | Generate the base cycle and add secondary movement | `motion` |
+| Inspect timing and contacts | Compare a motion sheet, then check diagnostics | `playback` |
 
 Spend commands where the silhouette changes. Block out the largest shapes, check a screenshot, then add joints and details. Fix proportions with `set`, then face or edge selections. Use individual vertex edits only for residual contour errors. Compare front for width, left for depth, top for offsets. Inspect the back with `camera` before export.
 
 ## Robot
 
-For a robot in a T-pose, put the centerline at X=0. Match head, torso and hip heights to the front view. Use `profiles` for tapered limbs and `hard_surface` for the helmet. Give every moving part its own mesh ID. Leave a visible joint between shells. Check the side view for gaps or buried joints. MiniMesh exports separate parts without bones or skinning.
+For a robot in a T-pose, put the centerline at X=0. Match head, torso and hip heights to the front view. Use `profiles` for tapered limbs and `hard_surface` for the helmet. Give every moving part its own mesh ID. Leave a visible joint between shells. Check the side view for gaps or buried joints. Use the robot template in `rig` to animate separate shells.
 
 Example shoulder and upper arm pair. A cylinder runs along local Y, so rotate Z by −90° for +X. Finish one side before mirroring across world X. Copies are independent. If the source changes, update both sides or delete and mirror the copy again. For smoothing see `subdivision`.
 
@@ -197,6 +209,95 @@ Example for a 3072×1024 PNG with square front, left and top panels. The same im
 - `["ref","left",{"center":[0,1],"flip":true,"layer":"front","opacity":0.35}]` patches only these fields without reloading. Center [right,up] in scene units defaults to [0,0]. Front uses X,Y. Left uses Z,Y. Top uses X,−Z. Flip mirrors horizontally. Layer "back" (default) or "front" draws behind or over the mesh. Opacity 0 hides it. `["ref","ortho",null]` unloads all.
 - Align feet and eye line in front/left and shoulders in front/top before sculpting. For a character H units tall covering p pixels of a crop h pixels high, set height to H×h/p. Take a screenshot, correct center/height, then leave calibration fixed.
 
+## Animation
+
+Use `mm_exec` for persistent edits. Use explicit IDs in motion commands, including `@main` for an entire default field group. Start with a hinge for a hard part, `rig` and `poses` for articulated characters or `deformation` for continuous skin. Try this in an empty tab.
+
+```json
+{"commands":[["mesh","bar","box",[1,0,0],[1,0.18,0.18]],["pivot","bar",[0,0,0]],["clip","Wave",2,"loop"],["keys","bar","rz",[[0,-30],[1,60],[2,-30]],"smooth"],["frame"]]}
+```
+
+- Send `mm_view({"commands":[["sheet","Wave",6,"front"]]})` and screenshot. Use `play` for timing. Query `{"op":"animation"}` for names or add `"clip":"Wave"` for its program.
+- `["clip",name,seconds,"loop"|"once"]` creates or replaces and selects a clip (0.01–300 s, default once). `["clip",name]` selects for edits. Each clip starts at rest. `["drop",name]` deletes one. `["unrig"]` clears all motion, rigs, poses and deformation while retaining geometry. Undo restores the previous pass. Edits reset playback.
+- `["keys",id,channel,[[seconds,value],...],ease?]` replaces a channel. Times increase within the clip. Ends hold. Ease is linear (default), smooth, smoother, in, out or step. Use null instead of rows to remove a track. Channels p, r, s take XYZ triples of local position offsets, rotation degrees and positive scale factors from rest. px, ry, sz etc. take scalars. m:name drives a morph weight. Avoid overlapping full and component tracks.
+- `["bake",fps,tolerance?]` controls export for all clips. See `export`. For a broken loop, see `diagnostics`.
+
+## Rig
+
+Use `["pivot",id,worldXYZ]` for hinges. `["parent",idOrIds,parentOrNull]` preserves rest placement. Create joints in parent-first order with `["bone",id,parentOrNull,worldXYZ]`. Animate local rotations for FK. Query `{"op":"rig"}` for bones, parents, skins and morphs or include a node id to inspect its pivot and children. Keep IDs distinct across parts and joints.
+
+For a T-pose facing +Z with left on +X try `["autorig","robot"]` on separate shells. Use Shoulder_L, Elbow_L, Wrist_L, Hip_L, Knee_L and Ankle_L centers and _R counterparts for precise joints. Other joints are estimated from bounds. Check with `["debug",{"bones":true}]`, then adjust with pivot or parent. If names collide use a prefix.
+
+- Templates robot (rigid by default), humanoid, bird, quadruped and chain (skin by default). For flexible hoses, chain places count joints along the longest axis.
+- Optional third argument `{"prefix":"a_","ids":["torso","hat"],"bind":"rigid","mapping":{"hat":"a_head"}}`. ids defaults to all surfaces. bind can be rigid, skin or none. mapping overrides rigid parenting. For chain, count is 2–64. Use prefixes and separate ids for multiple characters.
+
+## Poses
+
+Save reusable local offsets with `["pose","raise",{"arm_L":[0,0,50],"root":{"p":[0,0.1,0]}}]`. A triple means XYZ rotation in degrees. Objects accept p, r, s. `["flip","raise","other"]` mirrors X and swaps _L and _R. In a clip use `["poses",[[0,"raise"],[0.5,"other"],[1,"raise"]],"smooth"]`. Missing channels in the union return to rest. Poses expand to keys when applied. Reapply after editing a pose.
+
+Query `{"op":"pose","id":"hand_L","clip":"Wave","time":0.5}` for world position and local offsets without moving the playhead. Omit id for all controls, or omit clip to inspect the displayed pose.
+
+## IK
+
+For planted hands or feet, give the chain root, descendant tip, target and optional bend pole. Targets and poles accept world XYZ or animated control IDs. Use one extra unparented bone as a moving target.
+
+```json
+{"commands":[["mesh","tool","box",[2,0,0],0.2],["bone","arm",null,[0,0,0]],["bone","elbow","arm",[1,0,0]],["bone","hand","elbow",[2,0,0]],["parent","tool","hand"],["clip","Touch",1],["reach","arm","hand",[1,1,0],[0,0,1]],["frame"]]}
+```
+
+`["ik","arm","hand","goal",[0,0,1]]` solves throughout the clip. `["pole","arm",[0,0,-1]]` overrides the bend. Two links use an analytic solution with pole. Longer chains use iterative CCD. `["limit","elbow","z",-90,15]` clamps a local angle after solving, which may move the tip off target. Check pose and diagnostics. Keep chain scales uniform.
+
+## Constraints
+
+Place rules before the first clip for global behavior or after selecting a clip for local behavior. Each layer evaluates rules in order then solves IK. Limits apply after IK. Attachments and grabs then follow the solved pose. Avoid circular dependencies.
+
+- `["lookat",id,target]` aims +Z at a node or world point. `["pin",id,xyz]` locks world position.
+- `["follow",id,target,offset?]` copies world position plus world offset. `["attach",id,target,offset?]` also follows orientation and uses a target-local offset. Use parent for permanent rigid links.
+- `["distance",id,target,length]` sets world separation. `["copyrot",id,target,factor?]` copies local Euler angles times a factor (default 1). These targets are node IDs.
+
+## Deformation
+
+Finish topology, subdivision and UVs first. Vertex numbers refer to evaluated geometry, including seam duplicates. Prefer world-space rest boxes when editing regions. Geometry changes can change indices. Use `@groupName` for fused fields.
+
+```json
+{"commands":[["mesh","stem","box",null,[0.25,1,0.25]],["sub",".",2],["bone","base",null,[0,-1,0]],["bone","tip","base",[0,0,0]],["skin","stem","*"],["weights","stem",[[-1,0,-1],[1,1,1]],{"tip":1}],["morph","stem","grow",{"box":[[-1,0.5,-1],[1,1,1]],"delta":[0,0.3,0]}],["clip","Bend",2,"loop"],["sine","tip","rz",35,0.5],["keys","stem","m:grow",[[0,0],[1,1],[2,0]]],["frame"]]}
+```
+
+- `["skin",id,boneIdsOrStar,sharpness?]` binds up to four nearest joints per vertex in one hierarchy (default sharpness 4, higher is tighter). Drive bones for movement. A skinned surface must have no parent or children.
+- `["weights",id,selection,{"base":1,"tip":3}]` normalizes up to four influences. Selection is "*" for all, render indices or [minXYZ,maxXYZ]. Query `{"op":"weights","id":"stem","ids":[0,1]}`.
+- `["morph",id,name,[[index,dx,dy,dz],...]]` or `{"box":[minXYZ,maxXYZ],"delta":[dx,dy,dz]}` adds local displacements. Drive m:name with scalar keys, typically 0–1.
+
+## Motion
+
+Select a clip. Put base keys first, then add procedural detail. Use seconds, degrees and Hz.
+
+- `["sine","head","ry",12,0.5,90]` adds 12° at 0.5 Hz, optional phase 90°. `["bounce",id,"py",height,hz]` adds repeated hops. `["spring",id,"rz",amplitude,hz,decay]` adds a damped oscillation. Use scalar components. `["spin",id,"y",degreesPerSecond]` adds rotation.
+- `["path",id,points,closed?]` follows local XYZ offsets over the clip via a Catmull–Rom curve. For a biped use `["walk","",0.8,1]` for an in-place stride with one cycle. Supply the rig prefix first. Check contacts and add arm swing.
+- `["reach",root,tip,target,pole?]` eases toward an IK target over the clip. `["grab",prop,target,time,offset?]` starts attachment at time. Use the hand as target for a held prop.
+- `["mix","Soft","Idle","Wave",0.35]` creates a clip weighted 35% toward Wave. Two base clips share normalized time over the longer duration. The first sets repeat mode. Recreate mixes after replacing a source.
+
+## Retarget
+
+For matching rest axes use `["retarget","Walk","SmallWalk",["a_","b_"],0.7]` to copy a base clip to another prefix. Or pass an explicit ID map like `{"arm":"wing","hand":"tip"}`. Unmapped IDs stay unchanged. Optional scale multiplies translation distances, points and offsets, including world targets relative to the origin. Rotations stay unchanged. Copy before mixing or contact fixes. Check foot placement and orientation on the destination rig.
+
+## Diagnostics
+
+Use `mm_query({"op":"diagnostics","clip":"Walk","feet":["foot_L","foot_R"],"floor":0,"threshold":0.025,"samples":60})`. Only clip is required. Feet default to foot_L/R suffixes. Use sole markers for ground contacts or set floor to ankle height. Sliding sums horizontal travel of consecutive low samples. Penetration uses marker height. Loop error is the largest endpoint change in position, scale, rotation radians or morph weight. Inspect unreachable targets and clamped joints.
+
+Apply only the correction needed in the selected clip, then rerun the query and screenshot a sheet.
+
+- `["fix","loop",0.15]` blends the final 0.15 s toward the first pose.
+- `["fix","ground","root",{"feet":["sole_L","sole_R"],"floor":0}]` lifts root to prevent penetration.
+- `["fix","slide","foot_L",{"root":"leg_L","start":0,"end":0.3,"point":[0,0,0],"pole":[0,0,1]}]` holds the tip by IK in a contact window. Check both boundaries for pops.
+
+## Playback
+
+Send one tuple per `mm_view` call. Preview is transient. Use `mm_query({"op":"playback"})` to read state.
+
+- `{"commands":[["sheet","Wave",6,"front"]]}` shows 2–16 synchronized samples in perspective (default), front, top or left. Screenshot this tab. Loop sheets omit the duplicate endpoint.
+- `["seek","Wave",0.5]` pauses at a time. `["play","Wave",0.5]` resumes at half speed. Default speed 1. `["pause"]` holds the pose. `["stop"]` restores rest. Play, seek or stop exits a sheet.
+- `["debug",{"bones":true,"ik":true,"trails":["hand_L"],"onion":0.1}]` overlays joints, targets, paths and neighbor poses at ±0.1 s in regular views. Use a subset or `["debug",{}]` to clear.
+
 ## Examples
 
 Send each example as a separate mm_exec input in a fresh tab.
@@ -214,6 +315,8 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 ```
 
 ## Export
+
+All clips are baked into GLB and glTF from rest, including constraints, skinning and morph weights. `["bake",30,0.00001]` sets samples per second (1–120) and key reduction tolerance (0–0.1, radians for rotations). Increase fps for fast spins and brief contacts. Step transitions use closely spaced samples. Set looping in your player. Recipes stay separate and preserve editable controls.
 
 `mm_export({"format":"glb","name":"Model"})` requests a local browser download. Use glb for binary, gltf for self-contained glTF 2.0 JSON, recipe for editable JSON. Optional name is a filename stem. The reply contains filename and size, not the file. Verify the browser download. To get commands inline use `mm_query({"op":"recipe"})` and replay via mm_exec (starts with clear). Keep reference setup separately. Camera, guide and preview style settings are excluded.
 

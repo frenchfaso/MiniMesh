@@ -1,3 +1,4 @@
+import { animationGroups, playbackOps, playbackCommands, isMotion } from '../animation/schema.js'
 // Tuple signatures power both validation and compact, on-demand agent help.
 // Each trailing argument marked with ? is optional.
 export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
@@ -26,6 +27,8 @@ const groups = {
     'map target imageOrNull projection? repeat? offset? degrees?',
     'uv target projection repeat? offset? degrees?',
   ],
+  ...animationGroups,
+  playback: playbackCommands,
   refs: ['ref view imageOrPatchOrNull height? opacity? options?', 'fitrefs margin?'],
   standalone: ['view layout fit?', 'camera eye target? fov?', 'guides grid? axes?', 'reset'],
   recovery: ['undo steps?', 'redo steps?'],
@@ -46,7 +49,7 @@ for (const [topic, entries] of Object.entries(groups)) {
     for (const op of parts[0] === 'shape' ? shapes : [parts[0]]) {
       specs.set(op, {
         topic: topic === 'standalone' ? 'view' : topic,
-        standalone: topic === 'standalone',
+        standalone: topic === 'standalone' || playbackOps.has(op),
         display: (topic === 'view' || topic === 'refs') && op !== 'frame',
         signature: [op, ...parts.slice(1)].join(' '),
         min,
@@ -61,7 +64,7 @@ const commandHelp = [
   'P = XYZ position, S = scale (scalar or XYZ), R = XYZ degrees. "." = last object in this batch.',
   'shape = ' + shapes.join(' | '),
   ...Object.entries(groups).map(([topic, entries]) => topic + '\n' + entries.join('\n')),
-  'Send standalone tuples individually to mm_view. Run undo or redo alone via mm_exec. Frame must be last.',
+  'Send standalone and playback tuples individually to mm_view. Use explicit IDs in motion commands. Run undo or redo alone via mm_exec. Frame must be last.',
 ].join('\n\n')
 
 export function commandError(index, tuple, reason) {
@@ -85,7 +88,8 @@ export function checkBatch(commands, viewOnly = false) {
       throw commandError(i, c, reason)
     }
     if (!spec) fail('Unknown command')
-    if (viewOnly && !['view', 'refs'].includes(spec.topic)) fail('Use mm_exec for modeling')
+    if (viewOnly && !['view', 'refs', 'playback'].includes(spec.topic))
+      fail('Use mm_exec for modeling')
     if (spec.standalone && (!viewOnly || commands.length !== 1)) fail('Run alone via mm_view')
     if (spec.topic === 'recovery') {
       if (commands.length !== 1) fail('Run alone')
@@ -129,7 +133,7 @@ export function createHelp(guide) {
 export function appendRecipe(state, edits) {
   const cut = edits.findLastIndex((c) => c[0] === 'clear')
   if (cut >= 0) return edits.slice(cut + 1)
-  const first = edits.find((c) => c[0] !== 'mat')
+  const first = edits.find((c) => c[0] !== 'mat' && !isMotion(c[0]))
   if (first?.[1] === '.' && state.items.length) first[1] = state.items.at(-1).id
   return state.recipe.concat(edits)
 }

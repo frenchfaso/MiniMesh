@@ -1,3 +1,4 @@
+import { isMotion } from '../animation/schema.js'
 import { primitive, edit, extrude, bevel, edges } from './topology.js'
 import { assignSurface, inheritSurface, materialCommand } from './materials.js'
 import { commandError, shapes } from '../api/commands.js'
@@ -13,7 +14,8 @@ const add = (a, b) => {
   check(triple(b), 'Expected XYZ triple')
   return a.map((v, i) => v + b[i])
 }
-export function apply(state, input, materials = new Map(), indices) {
+export function apply(state, input, materials = new Map(), indices, previousMotion = []) {
+  let motion = previousMotion.slice()
   const palette = new Map(materials)
   const commands = Array.isArray(input?.[0]) ? input : [input]
   const items = structuredClone(state)
@@ -45,7 +47,13 @@ export function apply(state, input, materials = new Map(), indices) {
       if (op === 'clear') {
         items.length = 0
         palette.clear()
+        motion = []
         last = undefined
+        continue
+      }
+      if (isMotion(op)) {
+        if (op === 'unrig') motion = []
+        else motion.push({ tuple: c, index: indices?.[index] ?? index })
         continue
       }
       if (op === 'mat') {
@@ -171,7 +179,7 @@ export function apply(state, input, materials = new Map(), indices) {
       throw commandError(indices?.[index] ?? index, c ?? [], err.message)
     }
   }
-  return { items: structuredClone(items), last, palette }
+  return { items: structuredClone(items), last, palette, motion }
 }
 export function inspect(items, id, kind, ids) {
   if (!id) return items.map((o) => [o.id, o.mode, o.shape])

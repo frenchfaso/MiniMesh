@@ -1,8 +1,12 @@
+import { playbackOps } from './animation/schema.js'
+import { inspectMotion } from './animation/inspect.js'
+import { exportScene } from './animation/bake.js'
 import { createHistory } from './model/history.js'
 import { checkBatch, createHelp, isDisplay, appendRecipe } from './api/commands.js'
 import { registerWebMCP } from './api/webmcp.js'
 import guide from '../docs/minimesh.md?raw'
 import {
+  playback,
   refState,
   prepareDisplay,
   setup,
@@ -24,7 +28,13 @@ const history = createHistory(rebuild)
 
 async function exportModel(binaryFormat) {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
-  const buf = await new GLTFExporter().parseAsync(world, { binary: binaryFormat })
+  const buf = await exportScene(
+    new GLTFExporter(),
+    world,
+    playback.animation?.rig.source,
+    history.state.motion,
+    binaryFormat,
+  )
   if (!binaryFormat) return buf
   const bytes = new Uint8Array(buf)
   let binary = ''
@@ -35,6 +45,8 @@ async function exportModel(binaryFormat) {
 
 function command(msg, assets) {
   const { state } = history
+  if (msg === 'playback') return playback.info()
+  if (msg === 'animation' || msg === 'rig') return inspectMotion(playback.animation, msg)
   if (msg === 'help') return help.read()
   if (msg === 'start') return { ...command('status'), guide: help.read() }
   if (msg === 'refs') return structuredClone(refState())
@@ -42,7 +54,15 @@ function command(msg, assets) {
   if (msg === 'list') return inspect(state.items)
   if (msg === 'stats') return queryStats(state.items)
   if (msg === 'status')
-    return { ...status(), ...history.stats(), ...history.counts(), webmcp: webmcp?.api ?? null }
+    return {
+      ...status(),
+      ...history.stats(),
+      ...history.counts(),
+      webmcp: webmcp?.api ?? null,
+      ...(playback.animation
+        ? { clips: playback.animation.clips.size, playback: playback.info() }
+        : {}),
+    }
   if (msg === 'recipe') return [['clear'], ...structuredClone(state.recipe)]
   if (msg === 'glb' || msg === 'gltf') return exportModel(msg === 'glb')
   if (msg === 'undo' || msg === 'redo') return history.step(msg)
@@ -56,6 +76,19 @@ function command(msg, assets) {
   }
   if (!Array.isArray(msg) || !msg.length) throw Error('Expected tuple or batch')
   const [op, ...args] = msg
+  if (
+    ['animation', 'rig', 'pose', 'weights', 'diagnostics'].includes(op) &&
+    (args.length === 0 ||
+      (args.length === 1 &&
+        typeof args[0] === 'object' &&
+        args[0] !== null &&
+        !Array.isArray(args[0])))
+  )
+    return inspectMotion(playback.animation, op, args[0])
+  if (playbackOps.has(op)) {
+    checkBatch([msg], true)
+    return playback.command(msg)
+  }
   if (op === 'help') return help.read(args[0])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
   if (op === 'stats') return queryStats(state.items, args[0] ?? undefined, args[1])
@@ -96,13 +129,15 @@ function command(msg, assets) {
   if (assets?.length)
     for (const c of edits)
       texturePaths(c, (path) => assets.find((a) => a.name === path)?.data ?? path)
-  const pending = edits.length ? apply(state.items, edits, state.palette, editIndices) : null
+  const pending = edits.length
+    ? apply(state.items, edits, state.palette, editIndices, state.motion)
+    : null
   const images = pending && prepareImages(pending.items, pending.palette, state.images)
   function commit(loaded, show) {
     if (pending) {
       const { items, palette } = pending
       const recipe = appendRecipe(state, edits)
-      history.commit({ items, palette, images: loaded, recipe })
+      history.commit({ items, palette, images: loaded, recipe, motion: pending.motion })
     }
     show?.()
     if (fit) frame(margin)

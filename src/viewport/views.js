@@ -1,3 +1,4 @@
+import { createPlayback } from './playback.js'
 import * as T from 'three/webgpu'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { drawView } from './shading.js'
@@ -9,6 +10,7 @@ const stage = document.querySelector('main'),
   colors = ['#fa7684', '#68d7aa', '#749fff']
 export const scene = new T.Scene(),
   world = new T.Group()
+export const playback = createPlayback(stage, views, invalidate)
 const sun = new T.DirectionalLight(0xfffaff, 2.1),
   rim = new T.DirectionalLight(0xb1aaff, 2.5)
 sun.position.set(4, 8, 6)
@@ -201,9 +203,11 @@ export async function prepareDisplay(commands, assets, indices) {
 function render() {
   scheduled = false
   if (!renderer) return
+  playback.begin()
   renderer.setScissorTest(false)
   renderer.clear()
   renderer.setScissorTest(true)
+  if (playback.drawSheet(renderer, scene, world)) return
   for (const v of views) {
     const { el, camera, w, h } = v
     if (el.hidden) continue
@@ -212,7 +216,9 @@ function render() {
     // Three r188 uses the upper left on both WebGPU and WebGL2.
     renderer.setViewport(el.offsetLeft, el.offsetTop, w, h)
     renderer.setScissor(el.offsetLeft, el.offsetTop, w, h)
+    playback.onion(renderer, scene, camera)
     drawView(renderer, scene, world, v)
+    playback.drawDebug(camera, el.offsetLeft, el.offsetTop, w, h)
   }
 }
 export function invalidate() {
@@ -244,6 +250,7 @@ function resize() {
 }
 export function layout(kind, fit = false) {
   if (!['quad', 'wide', ...specs.map((s) => s[0])].includes(kind)) throw Error('Unknown view')
+  playback.exitSheet()
   current = kind
   const single = !['quad', 'wide'].includes(kind)
   stage.className = single ? 'single' : kind

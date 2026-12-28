@@ -29,11 +29,11 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 
 ## Save and reopen
 
-Ask the agent to export a **recipe** to continue editing later. A recipe starts with a scene clear. Replay it in a fresh tab and keep any external image URLs available. References and preview settings are separate. GLB and glTF bake the visible geometry, materials and UVs for other applications.
+Ask the agent to export a **recipe** to continue editing later. A recipe starts with a scene clear. Replay it in a fresh tab and keep any external image URLs available. References and preview settings are separate. GLB and glTF include geometry, materials, UVs, skins, morph targets and baked animation clips. Keep the editable recipe separately.
 
 ## Development
 
-- `npm test` runs geometry, command, documentation and WebMCP tests.
+- `npm test` runs geometry, animation, export round-trip, command, documentation and WebMCP tests.
 - `npm run build` creates a static app in `dist/`. Serve it over HTTPS or loopback HTTP. Only the Vite development server provides the local CLI bridge.
 - `./mm help` prints CLI usage and available guide topics without a running server. The CLI uses a local Unix socket.
 - Keep generated assets and personal recipes in `outputs/` or `work/`. Both directories are ignored by Git.
@@ -42,6 +42,7 @@ Ask the agent to export a **recipe** to continue editing later. A recipe starts 
 
 - `src/api/` contains the command vocabulary and WebMCP tools.
 - `src/model/` owns geometry, materials, UVs, metrics and history.
+- `src/animation/` compiles rigs and clips, solves poses and bakes animation tracks.
 - `src/viewport/` renders views and handles camera controls and references.
 - `src/main.js` dispatches commands from WebMCP, JavaScript and the development bridge.
 - `docs/minimesh.md` powers both in-app help and the hosted agent guide.

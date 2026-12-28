@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import { world, invalidate, studioMap } from './views.js'
+import { Animation } from '../animation/animation.js'
+import { world, invalidate, studioMap, playback } from './views.js'
 import { subdivide, triangles, vec, rot } from '../model/topology.js'
 import { registerPolygons } from './shading.js'
 import { surface } from '../model/field.js'
@@ -39,7 +40,15 @@ let cache = new Map(),
   finishes = new Map(),
   textures = new Map()
 export function queryStats(items, id, top) {
-  return geometryStats(items, cache, id, top)
+  if (!playback.animation) return geometryStats(items, cache, id, top)
+  const meshes = playback.animation.rig.meshes
+  const posed = new Map(
+    [...cache].map(([key, { obj }]) => [
+      key,
+      { obj: obj && meshes.get((key.startsWith('g:') ? '@' : '') + obj.name) },
+    ]),
+  )
+  return geometryStats(items, posed, id, top)
 }
 
 function disposeUnused(old, live) {
@@ -51,7 +60,8 @@ function disposeResources(old, live) {
   for (const [key, value] of old) if (live.get(key) !== value) value.dispose()
 }
 
-export function rebuild({ items, palette, images }) {
+export function rebuild({ items, palette, images, motion }) {
+  let animation = null
   const next = new Map(),
     groups = new Map(),
     nextFinishes = new Map(),
@@ -142,6 +152,17 @@ export function rebuild({ items, palette, images }) {
       }
     }
     for (const [name, nodes] of groups) reuse('g:' + name, nodes)
+    if (motion?.length) {
+      // Assemble against staged objects. Invalid rig instructions leave the live scene intact.
+      const sources = new Map()
+      for (const [key, { obj, material }] of next) {
+        if (!obj) continue
+        const mesh = obj.clone()
+        mesh.material = material
+        sources.set(key.startsWith('g:') ? '@' + obj.name : obj.name, mesh)
+      }
+      animation = new Animation(sources, motion)
+    }
   } catch (err) {
     disposeUnused(next, cache)
     disposeResources(nextFinishes, finishes)
@@ -149,6 +170,8 @@ export function rebuild({ items, palette, images }) {
     throw err
   }
   world.clear()
+  playback.install(animation)
+  if (animation) world.add(animation.rig.root)
   disposeUnused(cache, next)
   disposeResources(finishes, nextFinishes)
   disposeResources(textures, nextTextures)
@@ -159,7 +182,7 @@ export function rebuild({ items, palette, images }) {
   for (const { obj, material } of cache.values())
     if (obj) {
       obj.material = material
-      world.add(obj)
+      if (!animation) world.add(obj)
       triangles += obj.geometry.index.count / 3
     }
   world.updateMatrixWorld(true)

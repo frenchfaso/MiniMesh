@@ -209,3 +209,12 @@ main:not(.quad) .grip {
     top: 12px;
   }
 }
+.motion-feedback {
+  z-index: 1;
+}
+main[data-sheet] {
+  background: #1d1e26;
+}
+main[data-sheet] > * {
+  visibility: hidden;
+}

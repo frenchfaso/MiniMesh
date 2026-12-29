@@ -6,7 +6,10 @@ export function projectUV(
   geometry,
   [mode, repeat, offset, degrees] = ['box', [1, 1], [0, 0], 0],
   corners = false,
+  flow,
 ) {
+  // A branch shares its cage with unwrapped rings and box-mapped body faces.
+  if (mode === 'longitudinal') mode = 'box'
   geometry.computeBoundingBox()
   const { min, max } = geometry.boundingBox
   const size = max.clone().sub(min)
@@ -36,21 +39,23 @@ export function projectUV(
       plane = x > y && x > z ? 'zy' : y > z ? 'xz' : 'xy'
     } else if (mode === 'cylinder' && Math.abs(n.y) > 0.9999) plane = 'xz'
     const circular = plane === 'sphere' || plane === 'cylinder'
-    const uv = points.map((p) => {
-      const x = axis(p, 'x'),
-        y = axis(p, 'y'),
-        z = axis(p, 'z')
-      if (circular) {
-        const r = Math.hypot(x, z)
-        return [
-          r < 1e-8 ? null : Math.atan2(x, z) / (2 * Math.PI),
-          plane === 'sphere' ? Math.atan2(y, r) / Math.PI : y,
-        ]
-      }
-      if (plane === 'xy') return [mode === 'box' && n.z < 0 ? -x : x, y]
-      if (plane === 'zy') return [mode === 'box' && n.x > 0 ? -z : z, y]
-      return [x, mode === 'box' && n.y < 0 ? z : -z]
-    })
+    const uv =
+      flow?.[i / 3]?.map(([u, v]) => [u - 0.5, v - 0.5]) ??
+      points.map((p) => {
+        const x = axis(p, 'x'),
+          y = axis(p, 'y'),
+          z = axis(p, 'z')
+        if (circular) {
+          const r = Math.hypot(x, z)
+          return [
+            r < 1e-8 ? null : Math.atan2(x, z) / (2 * Math.PI),
+            plane === 'sphere' ? Math.atan2(y, r) / Math.PI : y,
+          ]
+        }
+        if (plane === 'xy') return [mode === 'box' && n.z < 0 ? -x : x, y]
+        if (plane === 'zy') return [mode === 'box' && n.x > 0 ? -z : z, y]
+        return [x, mode === 'box' && n.y < 0 ? z : -z]
+      })
     if (circular) {
       const us = uv.map((t) => t[0]).filter((u) => u !== null)
       const wraps = Math.max(...us) - Math.min(...us) > 0.5

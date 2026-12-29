@@ -1,6 +1,11 @@
+import { jobs } from './jobs.js'
 import { assetOptions, maxLevels } from '../assets/options.js'
 import { checkBatch, createHelp, isDisplay } from './commands.js'
 
+const background = {
+  type: 'boolean',
+  description: 'Return a job for heavy work. Poll mm_query status until done or failed.',
+}
 const tupleList = (description) => ({
   description,
   type: 'array',
@@ -25,17 +30,25 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 60000)
 }
 
-async function exportFile(run, save, { format, name = 'MiniMesh', triangles, lods, textures }) {
+async function exportFile(
+  run,
+  save,
+  { format, name = 'MiniMesh', triangles, lods, textures, density, compact },
+) {
   if (!['glb', 'gltf', 'recipe'].includes(format)) throw Error('Unknown format')
   if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(name))
     throw Error('Use a filename stem with letters, digits, _ or -')
   const file = name + '.' + (format === 'recipe' ? 'json' : format)
-  const custom = triangles !== undefined || lods !== undefined || textures !== undefined
+  const custom =
+    triangles !== undefined || lods !== undefined || textures !== undefined || density !== undefined
   if (custom && format === 'recipe')
     throw Error('Use asset to save optimization settings in a recipe')
-  const options = custom ? assetOptions({ triangles, lods, textures }) : undefined
+  if (compact && format !== 'recipe') throw Error('compact requires recipe')
+  const options = custom ? assetOptions({ triangles, lods, textures, density }) : undefined
   const output =
-    format === 'recipe' ? { data: await run('recipe') } : await run(['file', format, options])
+    format === 'recipe'
+      ? { data: await run(compact ? ['recipe', 'compact'] : 'recipe') }
+      : await run(['file', format, options])
   const binary = format === 'glb'
   const blob = new Blob([binary ? output.data : JSON.stringify(output.data)], {
     type: binary
@@ -71,7 +84,8 @@ function smallRecipe(recipe) {
   return true
 }
 
-export function toolsFor(run, guide, save = download) {
+export function toolsFor(run, guide, save = download, painted) {
+  const tasks = jobs(painted)
   const help = createHelp(guide)
   async function query({
     op,
@@ -89,6 +103,11 @@ export function toolsFor(run, guide, save = download) {
     threshold,
     samples,
   }) {
+    if (op === 'status' && tasks.status()) {
+      const job = tasks.status()
+      if (job.state === 'running') return job
+      return { ...(await run('status')), ...job }
+    }
     if (op === 'components' && (typeof id !== 'string' || !id))
       throw Error('Expected node path in id. Query tree first')
     if (op === 'nodes' || op === 'tree' || op === 'components') return run([op, id])
@@ -134,16 +153,19 @@ export function toolsFor(run, guide, save = download) {
   return [
     tool(
       'mm_exec',
-      'Model, animate or compose scenes atomically. Bare shapes fuse. Use mesh for parts. Help: techniques, pbr (map sets), textures or scenes. Screenshot this tab after edits.',
+      'Atomic batch. Bare shapes fuse. Mesh for parts, loft for limbs. Help: techniques, character, pbr, scenes. Use async:true for bakes. Screenshot after completion.',
       {
+        async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
       },
       ['commands'],
-      ({ commands }) => {
+      ({ commands, async }) => {
         const list = checkBatch(commands)
-        if (list.length === 1 && list[0].length === 1 && ['undo', 'redo'].includes(list[0][0]))
-          return run(list[0][0])
-        return run(list)
+        return tasks.submit(async, 'editing', () => {
+          if (list.length === 1 && list[0].length === 1 && ['undo', 'redo'].includes(list[0][0]))
+            return run(list[0][0])
+          return run(list)
+        })
       },
     ),
     tool(
@@ -230,6 +252,7 @@ export function toolsFor(run, guide, save = download) {
       },
       ['commands'],
       ({ commands }) => {
+        tasks.guard()
         const list = checkBatch(commands, true)
         const [first] = list
         if (list.length === 1 && !isDisplay(first))
@@ -241,6 +264,17 @@ export function toolsFor(run, guide, save = download) {
       'mm_export',
       'Download GLB/glTF or recipe. Inherit asset settings or override once with triangles, textures or explicit lods. See help export. Verify download.',
       {
+        async: background,
+        compact: {
+          type: 'boolean',
+          description:
+            'Recipe only. Save editable current state without edit history and unused sheets.',
+        },
+        density: {
+          type: 'object',
+          additionalProperties: { type: 'number', minimum: 0.25, maximum: 4 },
+          description: 'Relative texel density by mesh ID or field group. Requires textures.',
+        },
         format: choices('glb', 'gltf', 'recipe'),
         textures: {
           type: 'integer',
@@ -257,13 +291,13 @@ export function toolsFor(run, guide, save = download) {
         name: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,80}$' },
       },
       ['format'],
-      (input) => exportFile(run, save, input),
+      (input) => tasks.submit(input.async, 'exporting', () => exportFile(run, save, input)),
     ),
   ]
 }
 
 export async function registerWebMCP(run, guide, host = window, painted) {
-  const tools = toolsFor(run, guide)
+  const tools = toolsFor(run, guide, download, painted)
   // Older Chromium builds and embedded browsers use ModelContext.
   for (const api of ['document.modelContext', 'navigator.modelContext', 'toolManager']) {
     const controller = new AbortController()
@@ -295,7 +329,7 @@ export async function registerWebMCP(run, guide, host = window, painted) {
                 if (!ready)
                   throw Error('MiniMesh tools are unavailable. Rediscover tools in this tab.')
                 const value = await execute(input)
-                if (name === 'mm_exec' || name === 'mm_view') await painted?.()
+                if ((name === 'mm_exec' && !input.async) || name === 'mm_view') await painted?.()
                 if (modern) return { result: value }
                 const text = typeof value === 'string' ? value : JSON.stringify(value)
                 return { content: [{ type: 'text', text }] }

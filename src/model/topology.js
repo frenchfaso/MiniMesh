@@ -289,5 +289,20 @@ export function subdivide(m) {
       indices.get(key(v, f.at(j - 1))),
     ]),
   )
-  return { vertices: vertices.concat(points, centers), faces }
+  return {
+    vertices: vertices.concat(points, centers),
+    faces,
+    ...(m.flow && { flow: splitUV(m.flow, m.faces) }),
+  }
+}
+
+// Face-varying coordinates keep the UV seam independent of the welded cage.
+function splitUV(flow, faces) {
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  return faces.flatMap((f, i) => {
+    const uv = flow[i]
+    if (!uv) return f.map(() => null)
+    const center = [0, 1].map((k) => uv.reduce((sum, p) => sum + p[k], 0) / f.length)
+    return uv.map((p, j) => [p, mid(p, uv[(j + 1) % f.length]), center, mid(p, uv.at(j - 1))])
+  })
 }

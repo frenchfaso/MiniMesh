@@ -82,11 +82,11 @@ export function inspectMap(data, key, color) {
     return 'possible offset from color'
 }
 
-export function checkSurfaces({ items, palette, images, sheets }, read = sample) {
+export function checkSurfaces({ items, palette, images, sheets }, read = sample, geometry = []) {
   const sources = new Set(),
     used = new Set(),
     finishes = new Map(),
-    warnings = new Set()
+    warnings = new Set(geometry)
   const track = (key) => {
     if (!cellPath(key)) return
     const [id, , channel = 'color'] = key.slice(1).split('.')
@@ -134,4 +134,57 @@ export function checkSurfaces({ items, palette, images, sheets }, read = sample)
     warnings: [...warnings].slice(0, 12),
     ...(warnings.size > 12 && { more: warnings.size - 12 }),
   }
+}
+
+// Inspect actual render triangles, independently of source bitmap checks.
+// Weight grazing projection by surface area, not tessellation density.
+export function uvWarnings(name, geometry, size, projection, repaired = 0) {
+  const { position: p, uv } = geometry.attributes
+  const index = geometry.index?.array
+  if (!index || !uv) return []
+  const axis = { zy: 0, xz: 1, xy: 2 }[projection]
+  let total = 0,
+    grazing = 0,
+    small = 0,
+    collapsed = 0
+  for (let f = 0; f < index.length; f += 3) {
+    const a = index[f],
+      b = index[f + 1],
+      c = index[f + 2]
+    const x = p.getX(b) - p.getX(a),
+      y = p.getY(b) - p.getY(a),
+      z = p.getZ(b) - p.getZ(a)
+    const u = p.getX(c) - p.getX(a),
+      v = p.getY(c) - p.getY(a),
+      w = p.getZ(c) - p.getZ(a)
+    const nx = y * w - z * v,
+      ny = z * u - x * w,
+      nz = x * v - y * u
+    const area = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (!area) continue
+    total += area
+    if (axis != null && Math.abs(axis === 0 ? nx : axis === 1 ? ny : nz) < area * 0.2)
+      grazing += area
+    const det = Math.abs(
+      (uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a)) -
+        (uv.getX(c) - uv.getX(a)) * (uv.getY(b) - uv.getY(a)),
+    )
+    if (!(det > 1e-14)) collapsed++
+    if (size && det * size * size < 2) small++
+  }
+  const warnings = []
+  if (collapsed) warnings.push(name + ': ' + collapsed + ' collapsed UV triangles')
+  if (repaired) warnings.push(name + ': ' + repaired + ' UV triangles repaired')
+  if (total && grazing / total > 0.1)
+    warnings.push(
+      name +
+        ': ' +
+        Math.round((grazing / total) * 100) +
+        '% near edge-on to ' +
+        projection +
+        '. Check stretching or use triplanar',
+    )
+  if (small > index.length / 30)
+    warnings.push(name + ': ' + small + ' subpixel triangles. Increase density or reduce geometry')
+  return warnings
 }

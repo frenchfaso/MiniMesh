@@ -103,6 +103,16 @@ function opacity(mask, ctx, coords) {
     !mask.box[0].every((v, k) => p.getComponent(k) >= v && p.getComponent(k) <= mask.box[1][k])
   )
     return 0
+  if (mask.feather) {
+    let d = mask.height ? Math.min(p.y - mask.height[0], mask.height[1] - p.y) : Infinity
+    if (mask.box)
+      for (let k = 0; k < 3; k++) {
+        const v = p.getComponent(k)
+        d = Math.min(d, v - mask.box[0][k], mask.box[1][k] - v)
+      }
+    const t = clamp(d / mask.feather)
+    alpha *= t * t * (3 - 2 * t)
+  }
   if (mask.noise !== undefined) alpha *= clamp(noise * mask.noise * 2)
   if (mask.mask) {
     let a = 0
@@ -187,7 +197,21 @@ export function shader(part, images) {
       }
     const mask = { ...e.mask }
     if (mask.mask) mask.mask = images.get(mask.mask)
-    return { layer: fetchMaterial(e.layer, images), mask, mapping: e.mapping }
+    const keys = [
+      'color',
+      'color',
+      'color',
+      'ao',
+      'roughness',
+      'metalness',
+      'emissive',
+      'emissive',
+      'emissive',
+      'normal',
+      'normal',
+    ]
+    const slots = keys.flatMap((k, i) => (!mask.channels || mask.channels.includes(k) ? [i] : []))
+    return { slots, layer: fetchMaterial(e.layer, images), mask, mapping: e.mapping }
   })
   return (ctx, coords, offset, output) => {
     const c = evaluate(base, coords, ctx)
@@ -201,7 +225,7 @@ export function shader(part, images) {
       if (!amount) continue
       const next = evaluate(e.layer, uv, ctx),
         a = amount * (e.layer.opacity ?? 1) * next[11]
-      for (let j = 0; j < 11; j++) c[j] += (next[j] - c[j]) * a
+      for (const j of e.slots) c[j] += (next[j] - c[j]) * a
     }
     for (let k = 0; k < 3; k++) {
       output.color[offset + k] = 255 * srgb(c[k])

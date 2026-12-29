@@ -42,6 +42,11 @@ const box = (x) =>
   x.every((a) => vector(a, 3)) &&
   x[1].every((v, i) => v > x[0][i])
 const masks = {
+  channels: (v) =>
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every((k) => ['color', 'normal', 'roughness', 'metalness', 'ao', 'emissive'].includes(k)),
+  feather: positive,
   edge: unit,
   cavity: unit,
   up: unit,
@@ -83,6 +88,7 @@ export function addEffect(palette, selected, [op, , name, value, options]) {
       throw Error('Expected layer options')
     const { uv, ...mask } = value
     validate(mask, masks)
+    if (mask.feather && !mask.box && !mask.height) throw Error('feather needs box or height')
     effect = { layer: name, mask, ...(uv && { uv }) }
   } else {
     const views = typeof name === 'string' ? [{ view: name, image: value, ...options }] : name

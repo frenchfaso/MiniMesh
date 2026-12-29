@@ -100,16 +100,20 @@ export function assignSurface(palette, items, targets, [op, , value, ...options]
     }
     if (!options.length) return
   }
-  const uv = projectionUV(op === 'map' ? options : [value, ...options])
+  const mapping = op === 'map' ? options : [value, ...options]
+  if (mapping[0] === 'longitudinal' && selected.some((o) => !o.flow))
+    throw Error('Longitudinal UVs require loft rings')
+  const uv = projectionUV(mapping, true)
   for (const o of selected) o.uv = uv
 }
-function projectionUV(values) {
+function projectionUV(values, base = false) {
   if (!Array.isArray(values) || values.length > 4)
     throw Error('Expected [projection,repeat?,offset?,degrees?]')
   const [projection, repeat = 1, offset = [0, 0], degrees = 0] = values
   const scale = typeof repeat === 'number' ? [repeat, repeat] : repeat
   if (
-    !['box', 'xy', 'xz', 'zy', 'sphere', 'cylinder', 'triplanar', 'auto'].includes(projection) ||
+    (!(base && projection === 'longitudinal') &&
+      !['box', 'xy', 'xz', 'zy', 'sphere', 'cylinder', 'triplanar', 'auto'].includes(projection)) ||
     !pair(scale) ||
     scale.includes(0) ||
     !pair(offset) ||
@@ -166,7 +170,7 @@ export function describeMaterials(items, palette, id) {
       ...spec(o.mat),
       ...(o.map ? { map: short(o.map) } : {}),
       ...(o.effects && { effects: shortEffects(o.effects) }),
-      uv: structuredClone(o.uv ?? ['box']),
+      uv: structuredClone(o.uv ?? [o.flow ? 'longitudinal' : 'box']),
     }
   }
   return Object.fromEntries([...palette.keys()].map((name) => [name, spec(name)]))

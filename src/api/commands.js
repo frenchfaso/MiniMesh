@@ -11,9 +11,10 @@ const groups = {
     'freeze group newId?',
   ],
   mesh: [
-    'mesh id shape P? S? R?',
+    'mesh id shapeOrCage P? S? R?',
+    'loft id sections options?',
     'ex id faces distance',
-    'edit id kind ids move? rotate? scale?',
+    'edit id kindOrBrush ids? move? rotate? scale?',
     'bev id width kind? ids?',
     'sub id level',
   ],
@@ -150,6 +151,13 @@ export function checkBatch(commands, viewOnly = false) {
         fail('Expected a positive step count')
     }
     if (c.length < spec.min || c.length > spec.max) fail('Wrong argument count')
+    if (
+      op === 'edit' &&
+      (typeof c[2] === 'string'
+        ? c.length < 4
+        : c.length !== 3 || !c[2] || Array.isArray(c[2]) || typeof c[2] !== 'object')
+    )
+      fail('Expected selection and IDs or brush object')
     if (op === 'light' && c.length === 3 && !Number.isFinite(c[2])) fail('Expected yaw in degrees')
     if (op === 'guides' && c.slice(1).some((v) => typeof v !== 'boolean'))
       fail('Expected boolean flags')

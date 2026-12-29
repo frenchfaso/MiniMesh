@@ -10,6 +10,7 @@ import {
 } from 'three'
 import { MeshBVH } from 'three-mesh-bvh'
 import createAtlas from 'xatlas-wasm'
+import { repairCharts } from './coverage.js'
 import { shader } from './sample.js'
 
 let library
@@ -26,9 +27,16 @@ async function unwrap(parts, size) {
   const wasm = await (library ??= createAtlas())
   const atlas = wasm.createAtlas()
   try {
-    for (const { low: g } of parts) {
+    // Normalize the whole model to reduce precision loss on tiny islands.
+    const span = parts.reduce((max, p) => Math.max(max, p.span), 0) || 1
+    for (const { low: g, center, density } of parts) {
+      const positions = g.attributes.position.array.slice()
+      const origin = center.toArray(),
+        scale = (100 * (density ?? 1)) / span
+      for (let i = 0; i < positions.length; i++)
+        positions[i] = (positions[i] - origin[i % 3]) * scale
       const code = atlas.addMesh({
-        positions: g.attributes.position.array,
+        positions,
         indices: g.index.array,
         meshCountHint: parts.length,
       })
@@ -40,7 +48,7 @@ async function unwrap(parts, size) {
     )
     if (atlas.atlasCount !== 1 || !atlas.width || !atlas.height)
       throw Error('UV unwrap failed. Check for empty or degenerate faces')
-    return parts.map((part, i) => {
+    const charts = parts.map((part, i) => {
       const { vertices, indices } = atlas.getMesh(i)
       const uv = new Float32Array(vertices.length * 2),
         xref = new Uint32Array(vertices.length)
@@ -51,6 +59,8 @@ async function unwrap(parts, size) {
       })
       return { uv, xref, index: vertices.length < 65536 ? new Uint16Array(indices) : indices }
     })
+    repairCharts(charts, size)
+    return charts
   } finally {
     atlas.destroy()
   }
@@ -222,7 +232,10 @@ function coordinates(part, ctx, atlasU, atlasV, original, sourceFrame) {
   return [plane(z, y, a / sum, Z, Y), plane(x, z, b / sum, X, Z), plane(x, y, c / sum, X, Y)]
 }
 
-function raster(part, chart, scene, images, size, output, filled) {
+function raster(part, chart, scene, images, size, output, filled, weights) {
+  const maps = Object.values(output)
+  const sample = Object.fromEntries(Object.keys(output).map((k) => [k, new Uint8ClampedArray(4)]))
+  const channels = Object.values(sample)
   const { low, high, flat, span } = part
   const reduced = low.index.count !== high.index.count
   const tree = reduced ? new MeshBVH(high, { indirect: true }) : null
@@ -269,14 +282,52 @@ function raster(part, chart, scene, images, size, output, filled) {
       maxY = Math.max(v, t, r) * size
     const minX = Math.floor(Math.min(u, s, q) * size),
       maxX = Math.max(u, s, q) * size
-    for (let y = minY; y < maxY; y++)
-      for (let x = minX; x < maxX; x++) {
-        const U = (x + 0.5) / size,
-          V = (y + 0.5) / size
-        const B = ((U - u) * (r - v) - (V - v) * (q - u)) / det,
-          C = ((V - v) * (s - u) - (U - u) * (t - v)) / det,
-          A = 1 - B - C
-        if (Math.min(A, B, C) < -1e-6) continue
+    // Four coverage samples, shade once at their centroid. Subpixel
+    // triangles get a weak fallback sample if all four miss.
+    const bx = (r - v) / det / size,
+      by = (u - q) / det / size,
+      cx = (v - t) / det / size,
+      cy = (s - u) / det / size
+    const offsets = [
+      [-0.25, -0.25],
+      [0.25, -0.25],
+      [-0.25, 0.25],
+      [0.25, 0.25],
+    ].map(([x, y]) => [x * bx + y * by, x * cx + y * cy])
+    const tiny = Math.abs(det) * size * size < 4
+    for (let y = Math.max(0, minY); y < Math.min(size, maxY); y++)
+      for (let x = Math.max(0, minX); x < Math.min(size, maxX); x++) {
+        const duv = x + 0.5 - u * size,
+          dvv = y + 0.5 - v * size
+        const b0 = duv * bx + dvv * by,
+          c0 = duv * cx + dvv * cy
+        let B = 0,
+          C = 0,
+          hits = 0
+        for (let l = 0; l < 4; l++) {
+          const b = b0 + offsets[l][0],
+            c = c0 + offsets[l][1]
+          if (b >= 0 && c >= 0 && b + c <= 1) {
+            hits++
+            B += b
+            C += c
+          }
+        }
+        if (!hits) {
+          if (
+            !tiny ||
+            x !== Math.floor(((u + s + q) * size) / 3) ||
+            y !== Math.floor(((v + t + r) * size) / 3)
+          )
+            continue
+          B = C = 1 / 3
+        } else {
+          B /= hits
+          C /= hits
+        }
+        const A = 1 - B - C,
+          U = u * A + s * B + q * C,
+          V = v * A + t * B + r * C
         const pixel = (size - 1 - y) * size + x
         filled[pixel] = 1
         const { point, normal, lowNormal, tangent, bitangent } = ctx
@@ -335,12 +386,18 @@ function raster(part, chart, scene, images, size, output, filled) {
           ]
         ctx.layerUV = (i) =>
           coordinates(part.effects[i], ctx, U, V, interpolate(layers[i]?.uv), layers[i]?.frame)
-        paint(
-          ctx,
-          coordinates(part, ctx, U, V, interpolate(author), originalFrame),
-          pixel * 4,
-          output,
-        )
+        paint(ctx, coordinates(part, ctx, U, V, interpolate(author), originalFrame), 0, sample)
+        const prev = weights[pixel],
+          weight = hits * 4 || 1
+        for (let k = 0; k < maps.length; k++) {
+          const map = maps[k],
+            color = channels[k]
+          for (let l = 0; l < 4; l++) {
+            const off = pixel * 4 + l
+            map[off] = prev ? (map[off] * prev + color[l] * weight) / (prev + weight) : color[l]
+          }
+        }
+        weights[pixel] = prev + weight
       }
   }
 }
@@ -385,16 +442,29 @@ function transform(p) {
     low = geometry(p.low, m)
   const bounds = new Box3().setFromBufferAttribute(high.attributes.position)
   const s = bounds.getSize(vec())
-  return { high, low, center: bounds.getCenter(vec()), span: Math.max(s.x, s.y, s.z) }
+  return {
+    high,
+    low,
+    density: p.density,
+    center: bounds.getCenter(vec()),
+    span: Math.max(s.x, s.y, s.z),
+  }
 }
 
-export async function bakeMaps({ parts, images, size }, cache = {}) {
-  const layout = parts.map(({ matrix, high, low, bake }) => ({ matrix, high, low, bake }))
+export async function bakeMaps({ parts, images, size }, cache = {}, report = () => {}) {
+  const layout = parts.map(({ matrix, high, low, bake, density }) => ({
+    matrix,
+    high,
+    low,
+    bake,
+    density,
+  }))
   const active = parts.filter((p) => p.bake)
   const glow = active.some((p) =>
     [p.base, ...p.effects.map((e) => e.layer)].some((m) => m?.emissive || m?.emissiveMap),
   )
   const reuse = cache.size === size && cache.glow === glow && equal(layout, cache.layout)
+  report('unwrap', 0)
   const surface = reuse ? cache.surface : layout.map(transform)
   const scene = reuse ? cache.scene : occluders(surface)
   const charts = reuse
@@ -408,6 +478,7 @@ export async function bakeMaps({ parts, images, size }, cache = {}) {
     ? cache.output
     : { color: pixels(), normal: pixels(), orm: pixels(), ...(glow && { glow: pixels() }) }
   const filled = reuse ? cache.filled : new Uint8Array(size * size)
+  const weights = new Uint16Array(size * size)
   const styles = parts.map(({ matrix, high, low, bake, ...style }) => style)
   let k = 0,
     baked = 0
@@ -417,11 +488,13 @@ export async function bakeMaps({ parts, images, size }, cache = {}) {
     if (!p.bake) return null
     const chart = charts[k++]
     if (!reuse || !equal(styles[i], cache.styles[i])) {
-      raster({ ...p, ...surface[i] }, chart, scene, images, size, output, filled)
+      report('baking', (k - 1) / active.length)
+      raster({ ...p, ...surface[i] }, chart, scene, images, size, output, filled, weights)
       baked++
     }
     return chart
   })
+  report('padding', 1)
   if (baked) dilate(output, filled.slice(), size)
   Object.assign(cache, { layout, styles, surface, scene, charts, output, filled, size, glow })
   return { charts: result, output, baked }

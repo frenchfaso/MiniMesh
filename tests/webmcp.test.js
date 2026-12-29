@@ -24,6 +24,7 @@ test('help topics match the agent guide and return just the requested section', 
     'start',
     'recovery',
     'techniques',
+    'character',
     'robot',
     'profiles',
     'organic',
@@ -79,6 +80,7 @@ test('modeling tools point to techniques and every suggested topic is reachable'
 
 for (const [topic, count] of Object.entries({
   start: 1,
+  character: 1,
   robot: 5,
   profiles: 1,
   organic: 5,

@@ -7,7 +7,8 @@
 ```text
 basics        status list get help start batch
 meta          sphere box capsule cylinder cone torus blend res freeze
-mesh          mesh ex edit bev sub
+mesh          mesh loft ex edit bev sub
+character     reference → silhouette → skin
 transform     set move rotate scale copy mirror array del clear
 materials     mat paint layer materials
 pbr           pbr check (map_generation for prompts)
@@ -28,7 +29,7 @@ playback      play seek pause stop sheet debug
 scenes        scene instance node add on remove unload tree components
 nodes         nodes thirdPerson firstPerson fly car
 controller    controller gamepads
-export        asset mm_export recipe glb gltf
+export        asset mm_export recipe glb gltf (async, density, compact)
 recovery      undo redo
 ```
 
@@ -43,7 +44,7 @@ Batch one visual pass with `mm_exec`. Adjust cameras or playback with `mm_view`.
 ## Recovery
 
 - `#3` identifies tuple three. Rejected `mm_exec` → fix and resend the whole batch. Undo would revert a previous success. Failed `mm_view` → check refs or playback first. Earlier preview steps may have run.
-- Timeout → check status, list or get before retrying relative edits.
+- Timeout → query status before retrying. For async jobs poll until done or failed. Check list or get before repeating a relative edit.
 - Bad result → `mm_exec({"commands":[["undo"]]})` alone. Use redo to restore. Optional count, e.g. `["undo",3]`. Check undo/redo counts in status first. Oversized jumps fail intact. A single step at the limit returns applied 0.
 - Each tab keeps 48 model passes including materials and motion. New edits discard redo. Preview and failures preserve history. Reload clears it.
 - Missing ID → check tab and case. Requery face indices after topology edits. Use freeze before editing a field as polygons.
@@ -56,8 +57,9 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 
 | Goal | Start with | Topic |
 |---|---|---|
+| Organic hero from a sheet | Match proportions, grow limbs, layer detail | `character` |
 | Robot, T-pose | Separate parts, mirror at joints | `robot` |
-| Taper, boot, bottle | Extrude and resize cylinder caps | `profiles` |
+| Taper, boot, bottle | Loft sections or resize cylinder caps | `profiles` |
 | Creatures, recesses | Fuse and subtract fields | `organic` |
 | Casing, vents | Bevel boxes, array trim | `hard_surface` |
 | Smooth curves, sharp rims | Adjust cage and compare levels | `subdivision` |
@@ -78,6 +80,20 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 
 Block out the silhouette. Check width in front, depth from left and offsets from top. Fix proportions with set before editing faces or vertices. Inspect the back with camera before export.
 
+## Character
+
+1. **Calibrate first** · Import the sheet via the logo and query images. See `refs` for crop, center and fitrefs. Align feet and eye height across front and side views. Scale both from the same landmarks. Avoid frame while tracing.
+2. **Check the silhouette** · Block out pelvis, head and extremities. Compare front width/height and side profile with xray, then clay. Inspect top and underside before detailing.
+3. **Choose topology** · Use loft for spines and tails. Extend faces with loft from a connected patch for continuous skin. Use a mirrored brush for proportion changes. See `mesh`. Keep articulated jaws independent. Fields fuse only within one group. Check joints at extreme poses before final textures.
+4. **Separate markings from relief** · Use a side drawing for pigment, a tileable triplanar layer for normal and roughness, and a top layer with up for the crown. For new sheets read `map_generation`. For aligned channels and checks read `pbr`.
+5. **Validate** · Compare overhead and grazing views under inspect lighting. Query check before and after baking. Give hero areas more density only when needed. Use async for large bakes. See `export`.
+
+Example continuous tail from a box in an empty tab. Negative Z is back. Omit frame over a calibrated sheet.
+
+```json
+{"commands":[["mesh","body","box"],["loft","body",[[0,0,-1.5,0.65],[0,0.3,-3,0.4],[0,1,-5,0.07]],{"from":1,"sub":2}],["frame"]]}
+```
+
 ## Robot
 
 For a robot in a T-pose, put the centerline at X=0. Match head, torso and hip heights to the front view. Use `profiles` for tapered limbs and `hard_surface` for the helmet. Give every moving part its own mesh ID. Leave a visible joint between shells. Check the side view for gaps or buried joints. Use the robot template in `rig` to animate separate shells.
@@ -90,7 +106,7 @@ Example shoulder and upper arm pair. A cylinder runs along local Y, so rotate Z 
 
 ## Profiles
 
-For a bottle, shin or pear-shaped torso, use the fewest rings that capture the outline. A mesh cylinder starts at local Y=−1 and ends at +1. Face 0 is the bottom, 1 the top. Extrude face 1 by the next height difference, then edit that same cap. X and Z scales are **new radius / previous radius** per axis. Offset the cap in Z for a projecting toe. Object scale applies after editing. Close rings sharpen a shoulder, widely spaced rings soften it.
+For curved paths or many rings, see `loft` in mesh. For a bottle, shin or pear-shaped torso, use the fewest rings that capture the outline. A mesh cylinder starts at local Y=−1 and ends at +1. Face 0 is the bottom, 1 the top. Extrude face 1 by the next height difference, then edit that same cap. X and Z scales are **new radius / previous radius** per axis. Offset the cap in Z for a projecting toe. Object scale applies after editing. Close rings sharpen a shoulder, widely spaced rings soften it.
 
 Example bottle. The neck radius goes from 1 to 0.4 and then stays constant. Add subdivision after shaping. If a rounded lip collapses, add a short extrusion near its rim before increasing subdivision.
 
@@ -164,6 +180,11 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 
 ## Mesh
 
+- `["loft","tail",[[0,0,0,0.8,0.6],[0,0,-2,0.4],[0,1,-4,0.06]],{"sides":12,"sub":1}]` builds a closed editable mesh. Rows are local [x,y,z,radius,secondRadius?]. Omit the second for a circle. Rings follow the path. Radius one starts along projected +X (+Z near X). Default sides 12 (3–256). Caps 0 and 1. Automatic UVs wrap around each ring and follow path length through subdivision. Override with uv. Use `["uv","tail","longitudinal",[1,3]]` to restore them with three repeats along the path.
+- `["loft","body",[[1.5,0,0,0.45],[2,0,0,0.2]],{"from":3}]` grows a limb out of a box's right face. Use one face ID or a connected disk of faces. Start outside the patch. The boundary determines sides. Inherits sub. Requery IDs after branching. Bevel resets ring UVs.
+- `["edit","body",{"sphere":[1,0,0,1.8],"move":[0.2,0,0],"mirror":"x","feather":0.8}]` applies a local brush. Use sphere [x,y,z,r] or box [minXYZ,maxXYZ]. Optional move, rotate and scale about the brush center. Feather fades inward in local units. Mirror x/y/z reflects across the local origin and locks seam vertices to the plane.
+- `["edit","body",{"points":[[0,1,2,3],[1,2,2,3]]}]` sets absolute local XYZ per vertex in one pass. Compact saves may supply {shape,vertices,faces,flow?} instead of a primitive name in mesh. Preserve indexed cage order for animation.
+
 - Mesh for precise topology: `["mesh",id,shape,P,S,R]`. Shapes sphere, box, capsule, cylinder, cone, torus. Independent objects. Work in local coordinates **before** object scale. Box face IDs 0 front, 1 back, 2 left, 3 right, 4 top, 5 bottom.
 - `["ex",id,faces,distance]` extrudes one region along its mean normal. Cap retains face IDs. `["edit",id,kind,ids,move,rotate,scale]` transforms unique vertices around selection center. Kind "vertex", "edge" or "face". IDs zero-based, integer or array.
 - `["bev",id,width]` chamfers all edges. Append kind and IDs for selected vertices, edges or face borders. Start small, below half the shortest adjacent edge. Inspect IDs again after topology changes. Use simple closed cages, avoid intersecting cuts. `["sub",id,level]` Catmull–Clark 0–3, keeps cage editable. See `subdivision` for level selection and edge control.
@@ -189,11 +210,12 @@ See `pbr` for textured finishes. Use `mm_exec` to define or patch a shared MeshS
 - Set `type` for starting color, roughness and metalness. Choose paint, plastic, rubber, steel, aluminum, chrome, copper, gold, wood, concrete, fabric, leather, rust, dirt or dust. These are physical defaults, not bitmap libraries. Explicit values win. A color image replaces the default tint.
 - `["layer","shell","steel",{"edge":0.45}]` exposes the metal. Add `["layer","shell","dirt",{"cavity":0.6}]` for recesses. Use a preset or named material. Effects apply in order to the whole selected surface. Later layers mix all PBR channels. `["layer","shell",null]` clears layers.
 - Layer UVs default to the base. Override with `["layer","shell","grime",{"uv":["triplanar",3],"cavity":0.7}]` for a named grime material. Use [projection,repeat?,offset?,degrees?] as in textures.
+- Layer only selected channels with `["layer","body","scales",{"uv":["triplanar",2],"channels":["normal","roughness"]}]`. Names are color, normal, roughness, metalness, ao and emissive. Omit for all. Add `"feather":0.1` to a box or height mask for a smooth inward fade in model units.
 - Combine masks by multiplication. Strength 0–1 for edge, cavity, up, noise, opacity. Use height [minY,maxY], box [minXYZ,maxXYZ] in model rest space or mask (grayscale bitmap, white reveals). Omit masks with {} for full coverage. Inspect via `mm_query` materials + id.
 
 ## PBR
 
-Choose the smallest set that reads at game distance. Use `mat` for uniform surfaces, `pbr` for one textured finish, `atlas` for a sheet of finishes or details. See `map_generation` for optional image prompts.
+Choose the smallest set that reads at game distance. Use `mat` for uniform surfaces, `pbr` for one textured finish, `atlas` for a sheet of finishes or details. For a hero sheet use `map_generation` for layout and aligned image prompts. For repeatable microdetail use tileable patterns with a triplanar layer.
 
 - Import PNGs together via the browser file chooser on the MiniMesh logo. Query `{"op":"images"}` for IDs. No upload server needed. See `textures` for alternatives.
 - `["pbr","coat","$color","$normal","$rough",0]` defines or replaces a finish. Only color is required. Skip normal with null. Roughness and metalness each accept a map or 0–1. Use 0 for paint, 1 for bare metal and a mask for mixed surfaces. Patch with `["mat","coat",{"normalScale":0.65}]`.
@@ -204,10 +226,12 @@ Choose the smallest set that reads at game distance. Use `mat` for uniform surfa
 ```
 
 - Use cells directly with paint, layer or project. Set `"pbr":false` on a projection for color only. `map` changes color only. Use `$kit.full` for the whole sheet or `$kit.paint.normal` for a single channel.
-- `mm_query({"op":"check"})` samples active scene materials for suspect normals, flat roughness, intermediate metalness, size or edge mismatches and unused maps. Warnings are heuristics. Verify registration visually.
+- `mm_query({"op":"check"})` samples active scene materials for suspect normals, flat roughness, intermediate metalness, size or edge mismatches and unused maps. Also flags collapsed UVs, repairs, subpixel triangles and near-edge-on planar projections. Inspect suspect areas in shade uv, albedo and normal. Warnings are heuristics.
 - Compare `["light","inspect",0]` and `["light","inspect",60]` via mm_view. Check individual channels with shade. Bake once at final quality via asset or mm_export.
 
 ## Map_generation
+
+Plan cells before generating. Start from the character sheet for palette, marking placement and scale. Separate repeatable surfaces (paint), local markings (project) and fine relief (layer). A 2×2 kit might hold skin, scales, eye markings and a crest. Keep repeatable edges seamless. Use the same names in atlas, in row order. For curved anatomy reserve an overhead patch or use tiled relief.
 
 Optional when the task calls for new textures and the agent has an image tool. MiniMesh imports images. Work from a common unlit color sheet. Generate each needed channel as a separate edit of that sheet. Example prompts:
 
@@ -244,7 +268,7 @@ See `pbr` for aligned multichannel sheets. Use a named atlas for a sheet, a map 
 For a quick color image use `mm_exec({"commands":[["map","panel","./art.png","xy"]]})`. Omit projection to keep current UV settings (default box). Base color multiplies the image, so use white for accurate color. `["map","panel",null]` removes the override and reveals any named material map.
 
 - `["map",target,url,projection,repeat,offset,degrees]` and `["uv",target,projection,repeat,offset,degrees]` use the same targets as paint. Base maps share one UV set per mesh or fused group. Example `["uv","barrel","cylinder",[3,1],[0.25,0],90]`. Nonzero repeat is a scalar or [u,v] (default 1), offset defaults to [0,0]. UVs rotate about the center before repetition and offset. A negative repeat flips the axis.
-- Use box for blocks, xy for front panels, xz for floors, zy for side prints, sphere for balls or cylinder for Y-axis wraps. Sphere and cylinder put the seam at −Z. Coordinates follow final local bounds before object transforms, or group bounds for fields. Projected UVs may overlap. Use project for a single marking. Check seams after reshaping.
+- For lofts keep longitudinal UVs and let layers inherit them. Use box for blocks, xy for front panels, xz for floors, zy for side prints, sphere for balls or cylinder for Y-axis wraps. Sphere and cylinder put the seam at −Z. Coordinates follow final local bounds before object transforms, or group bounds for fields. Projected UVs may overlap. Use project for a single marking. Check seams after reshaping.
 - For a shared PBR set use `["mat","steel",{"map":"./base.png","normalMap":"./normal.png","orm":"./orm.png"}]` then `["paint","shell","steel"]`. Color map and emissiveMap use sRGB. Normal, green roughness and blue metalness use linear data. Map multipliers default to 1 and emissive defaults to white when its map is present. Use null to clear a map.
 - Supply same-origin image URLs or raster data URLs. CLI disk images are embedded in recipes. URL recipes need their original assets. GLB/glTF embed images and UVs. Mapping seams can increase rendered vertices without changing the editable cage. A failed image aborts the batch.
 
@@ -267,7 +291,7 @@ Batch these with reference settings. Only wireframe and xray accept custom shadi
 
 - front, top and left have visible guides. back, bottom and right accept `ref` for projection only. These opposite views reverse screen X for back/right and screen Y for bottom. Set views before projecting them. Preview opacity does not affect projection.
 
-Keep the perspective solid. Calibrate once in quad view. Send this input to mm_view. Use same-origin paths or raster data URLs. Browser tools cannot open arbitrary local paths. For files on disk use the CLI fallback.
+Keep the perspective solid. Calibrate once in quad view. Send this input to mm_view. Use same-origin paths or raster data URLs. For local files click the logo, upload and query images. Replace the path with an ID like `$sheet`. CLI also accepts disk paths.
 
 Example for a 3072×1024 PNG with square front, left and top panels. The same image is sent and decoded once per batch.
 
@@ -428,6 +452,10 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 ```
 
 ## Export
+
+- **Slow operations** · Add `"async":true` at the top level of mm_exec or mm_export. The reply contains job and state. Poll `mm_query({"op":"status"})` for the latest job in this tab. During running, phase and optional progress (0–1 within the current bake) replace scene stats. Wait for done + result or failed + error before editing. Never resubmit a running job. Confirm downloads.
+- **Detail priority** · `["asset",{"textures":2048,"density":{"Skull":2}}]` requests twice the linear texel density relative to other parts within the same atlas. Use mesh IDs or field group names. Range 0.25–4, default 1. Also accepted by mm_export with textures. Inspect check after building. Smaller parts may lose detail.
+- **Editable snapshot** · `mm_export({"format":"recipe","compact":true})` keeps current cages, fields, used finishes and sheets, motion, scene definitions and final asset settings. Drops modeling history and unused materials. Explicit cages can be larger than short procedural recipes. Omit compact to retain the construction sequence. JS/CLI equivalent `["recipe","compact"]`.
 
 - For scenes with nodes, save the whole project as a recipe. For GLB/glTF query `tree`, then open the source model with `["scene","Hero"]` using its actual name.
 - Edit one finish at a time after the first bake. MiniMesh reuses the most recent atlas for up to two idle minutes. `assets[].baked` counts surfaces shaded in that build. Geometry, rest transforms, resolution or layout changes can require a full bake.

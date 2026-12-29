@@ -1,3 +1,4 @@
+import { uvWarnings } from '../surface/check.js'
 import { cellPath, channelPath, projectionMaterial, rectangles } from '../surface/sheets.js'
 import { resolveMaterial } from '../surface/recipe.js'
 import { buildAsset } from '../assets/build.js'
@@ -15,16 +16,23 @@ import { maps } from '../model/materials.js'
 import { projectUV } from '../model/uv.js'
 import { decode } from './references.js'
 
-function polygon(o) {
+function polygon(o, mapped) {
   let m = o
   for (let i = 0; i < o.sub; i++) m = subdivide(m)
   const g = new T.BufferGeometry(),
     indices = []
   g.setAttribute('position', new T.Float32BufferAttribute(m.vertices.flat(), 3))
-  for (const f of m.faces) for (const t of triangles(m, f)) indices.push(...t)
+  const flow = m.flow && (!o.uv || o.uv[0] === 'longitudinal') ? [] : null
+  m.faces.forEach((face, i) => {
+    for (const t of triangles(m, face)) {
+      indices.push(...t)
+      if (flow) flow.push(m.flow[i] ? t.map((v) => m.flow[i][face.indexOf(v)]) : null)
+    }
+  })
   g.setIndex(indices)
   g.computeVertexNormals()
   registerPolygons(g, m.faces)
+  if (mapped || flow) projectUV(g, o.uv, false, flow)
   return g
 }
 
@@ -93,6 +101,26 @@ export function prepareImages(state, previous) {
 }
 
 let current, graph
+export function geometryWarnings() {
+  const warnings = []
+  for (const model of current?.definitions ?? []) {
+    const asset = model.asset
+    model.surfaces.forEach((mesh, i) => {
+      const g = asset?.levels[0][i] ?? mesh.geometry
+      const baked = asset?.materials?.[i] && asset.materials[i] !== mesh.material
+      warnings.push(
+        ...uvWarnings(
+          mesh.name,
+          g,
+          baked ? asset.textures : null,
+          model.context.recipes[i].o.uv?.[0],
+          asset?.repaired?.[i],
+        ),
+      )
+    })
+  }
+  return warnings
+}
 export function graphQuery(op, id) {
   if (!graph && op === 'tree' && !id) return { scenes: [], nodes: [] }
   if (!graph) throw Error('Name a scene first')
@@ -198,12 +226,13 @@ function compileModel({ items, palette, motion }, images, previous, sheets) {
       (e) => !e.uv && (e.mask?.mask || (e.layer && maps.some((k) => palette.get(e.layer)?.[k]))),
     )
     const mapped =
-      !['auto', 'triplanar'].includes(o.uv?.[0]) && (layerTexture || maps.some((k) => spec[k]))
+      !['auto', 'triplanar'].includes(o.uv?.[0]) &&
+      (o.flow || layerTexture || maps.some((k) => spec[k]))
     const material = finish(o, spec)
     // Polygon transforms are independent of the evaluated cage and UVs.
     // Stage a fresh object so a rejected edit cannot change the live transform.
     const prev = cache.get(key)
-    const projection = mapped ? (o.uv ?? ['box']) : null
+    const projection = mapped ? (o.uv ?? [o.flow ? 'longitudinal' : 'box']) : null
     const signature = JSON.stringify([
       mesh ? o.sub : nodes.map(({ mat, map, uv, effects, ...field }) => field),
       projection,
@@ -211,11 +240,11 @@ function compileModel({ items, palette, motion }, images, previous, sheets) {
     const reusable =
       prev?.signature === signature &&
       (!mesh || (prev.vertices === o.vertices && prev.faces === o.faces))
-    const geometry = reusable ? prev.obj?.geometry : mesh ? polygon(o) : surface(nodes)
+    const geometry = reusable ? prev.obj?.geometry : mesh ? polygon(o, mapped) : surface(nodes)
     const obj = geometry ? new T.Mesh(geometry, material) : null
     next.set(key, { signature, obj, vertices: o.vertices, faces: o.faces })
     if (!obj) return
-    if (mapped && !reusable) projectUV(geometry, o.uv)
+    if (!mesh && mapped && !reusable) projectUV(geometry, o.uv)
     obj.name = mesh ? o.id : o.group
     if (mesh) {
       obj.position.copy(vec(o.p))
@@ -374,6 +403,7 @@ export function rebuild(state) {
       if (model.asset) placements.push(placement(model.asset, model.surfaces, world))
     }
     gameAssets.install(placements)
+    model.definitions = [...models.values()]
     model.instances = instances
     release?.(model)
     release = dispose

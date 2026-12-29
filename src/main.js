@@ -1,3 +1,4 @@
+import { snapshot } from './scene/snapshot.js'
 import { cellPath, compactRecipe } from './surface/sheets.js'
 import { checkSurfaces } from './surface/check.js'
 import { setupImport, imagePath, inventory, registerImage } from './viewport/images.js'
@@ -34,7 +35,14 @@ import {
   world,
 } from './viewport/views.js'
 import { describeMaterials, texturePaths } from './model/materials.js'
-import { prepareImages, queryStats, rebuild, graphQuery, exportAsset } from './viewport/objects.js'
+import {
+  geometryWarnings,
+  prepareImages,
+  queryStats,
+  rebuild,
+  graphQuery,
+  exportAsset,
+} from './viewport/objects.js'
 import { catalog } from './scene/nodes.js'
 import { editProject } from './scene/project.js'
 import { inspect } from './model/model.js'
@@ -79,7 +87,7 @@ function command(msg, assets) {
   if (msg === 'animation' || msg === 'rig') return inspectMotion(playback.animation, msg)
   if (msg === 'help') return help.read()
   if (msg === 'start') return help.start(command('status'), state.items, playback.animation?.clips)
-  if (msg === 'check') return checkSurfaces(state)
+  if (msg === 'check') return checkSurfaces(state, undefined, geometryWarnings())
   if (msg === 'images')
     return inventory().then((files) =>
       files.concat(
@@ -122,6 +130,7 @@ function command(msg, assets) {
     (msg.some(isPreview) || msg.slice(0, -1).some((c) => c?.[0] === 'frame'))
   )
     return previewBatch(msg, (tuple) => command(tuple, assets))
+  if (op === 'recipe' && args[0] === 'compact') return snapshot(state)
   if (op === 'file' && (args[0] === 'glb' || args[0] === 'gltf'))
     return exportModel(args[0] === 'glb', args[1], true)
   if (op === 'glb' || op === 'gltf') {

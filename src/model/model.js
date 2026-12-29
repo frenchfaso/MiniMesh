@@ -1,3 +1,5 @@
+import { brush } from './brush.js'
+import { loft } from './loft.js'
 import { shortEffects } from '../surface/recipe.js'
 import { cellMaterial } from '../surface/sheets.js'
 import { freezeGroup, levels, resolution } from './field.js'
@@ -16,6 +18,44 @@ const size = (s) => (finite(s) ? [s, s, s] : s)
 const add = (a, b) => {
   check(triple(b), 'Expected XYZ triple')
   return a.map((v, i) => v + b[i])
+}
+function cage({ vertices, faces, flow, shape }) {
+  check(
+    [...shapes, 'loft', 'frozen'].includes(shape) &&
+      Array.isArray(vertices) &&
+      vertices.length > 2 &&
+      vertices.length <= 1800000 &&
+      vertices.every(triple),
+    'Invalid cage vertices',
+  )
+  check(
+    Array.isArray(faces) &&
+      faces.length > 0 &&
+      faces.length <= (shape === 'frozen' ? 600000 : 100000) &&
+      faces.every(
+        (f) =>
+          Array.isArray(f) &&
+          f.length >= 3 &&
+          f.length <= 1024 &&
+          new Set(f).size === f.length &&
+          f.every((i) => Number.isInteger(i) && i >= 0 && i < vertices.length),
+      ),
+    'Invalid cage faces',
+  )
+  if (flow !== undefined)
+    check(
+      Array.isArray(flow) &&
+        flow.length === faces.length &&
+        flow.every(
+          (row, i) =>
+            row === null ||
+            (Array.isArray(row) &&
+              row.length === faces[i].length &&
+              row.every((uv) => Array.isArray(uv) && uv.length === 2 && uv.every(finite))),
+        ),
+      'Invalid cage UVs',
+    )
+  return { vertices: vertices.slice(), faces: faces.slice(), ...(flow && { flow }) }
 }
 export function apply(state, input, materials = new Map(), indices, previousMotion = [], sheets) {
   let motion = previousMotion.slice()
@@ -114,10 +154,20 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
         last = targets.at(-1).id
         continue
       }
+      if (op === 'loft') {
+        if (b?.from !== undefined) {
+          const target = get(id)
+          Object.assign(target, loft(a, b, target))
+          last = id
+        } else
+          insert({ id, shape: 'loft', mode: 'mesh', p: zero, s: [1, 1, 1], r: zero, ...loft(a, b) })
+        continue
+      }
       if (shapes.includes(op) || op === 'mesh') {
         const mesh = op === 'mesh',
-          shape = mesh ? a : op
-        check(shapes.includes(shape), 'Expected ' + shapes.join(', '))
+          custom = mesh && a && typeof a === 'object',
+          shape = mesh ? (custom ? a.shape : a) : op
+        check(custom || shapes.includes(shape), 'Expected ' + shapes.join(', '))
         insert({
           id,
           shape,
@@ -126,7 +176,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
           s: size((mesh ? d : b) ?? 1),
           r: (mesh ? e : f) ?? zero,
           ...(mesh
-            ? { ...primitive(shape), sub: 0 }
+            ? { ...(custom ? cage(a) : primitive(shape)), sub: 0 }
             : { blend: d ?? 0.4, subtract: e === '-', group: g ?? 'main' }),
         })
         if (!mesh) check(e == null || e === '-' || e === '+', 'Expected + or -')
@@ -165,6 +215,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
           if (t.mode === 'mesh') {
             t.vertices.forEach((v) => (v[axis] *= -1))
             t.faces.forEach((f) => f.reverse())
+            t.flow?.forEach((uv) => uv?.reverse())
           }
         } else if (op === 'move') o.p = add(o.p, a)
         else if (op === 'rotate') o.r = add(o.r, a)
@@ -195,9 +246,14 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
           } else if (op === 'ex') {
             check(finite(b), 'Invalid distance')
             extrude(o, ids(a), b)
+            if (o.flow) o.flow = o.faces.map((_, i) => o.flow[i] ?? null)
           } else if (op === 'bev') {
             check((b == null) === (d == null) && finite(a) && a > 0, 'Expected positive width')
             bevel(o, b, ids(d), a)
+            delete o.flow
+            if (o.uv?.[0] === 'longitudinal') delete o.uv
+          } else if (op === 'edit' && a && typeof a === 'object' && !Array.isArray(a)) {
+            brush(o, a)
           } else if (op === 'edit') {
             check(
               triple(d ?? zero) &&
@@ -231,7 +287,7 @@ export function inspect(items, id, kind, ids, limit = Infinity) {
   if (!id) return items.map((o) => [o.id, o.mode, o.shape])
   const o = items.find((o) => o.id === id)
   if (!o) throw Error('Unknown id ' + id)
-  const { faces, vertices, ...info } = o
+  const { faces, vertices, flow, ...info } = o
   if (info.mode === 'meta') info.resolution = resolution(o)
   if (info.effects) info.effects = shortEffects(info.effects)
   if (info.map?.startsWith('data:')) info.map = 'embedded'

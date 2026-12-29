@@ -1,7 +1,9 @@
+import { progress } from '../api/jobs.js'
 import { BufferAttribute, BufferGeometry } from 'three'
 import { assetOptions } from './options.js'
 
 async function reduce(inputs, options) {
+  progress('simplifying')
   if (import.meta.env?.SSR ?? typeof Worker === 'undefined') {
     const { simplify } = await import('./simplify.js')
     return simplify(inputs, options)
@@ -56,7 +58,7 @@ export async function buildAsset(meshes, settings, context) {
   let atlas
   try {
     const { makeAtlas } = await import('../surface/atlas.js')
-    atlas = await makeAtlas(meshes, base.levels[0], context, options.textures)
+    atlas = await makeAtlas(meshes, base.levels[0], context, options.textures, options.density)
     const lods = await geometryLevels(
       atlas.geometries.map((geometry) => ({ geometry })),
       { lods: options.lods },
@@ -66,6 +68,7 @@ export async function buildAsset(meshes, settings, context) {
       materials: atlas.materials,
       textures: atlas.size,
       baked: atlas.baked,
+      repaired: atlas.charts,
       dispose() {
         lods.dispose()
         atlas.dispose()

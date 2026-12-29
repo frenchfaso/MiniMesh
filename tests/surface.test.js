@@ -437,3 +437,106 @@ test('surface checks are compact and flag suspect data without exposing image pa
   assert.ok(map.image.data.some((x) => x > 0x3c00))
   map.dispose()
 })
+
+test('collapsed triangles get independent padded UVs while shared corners stay in their original chart', async () => {
+  const { repairCharts } = await import('../src/surface/coverage.js')
+  const { uvWarnings } = await import('../src/surface/check.js')
+  const plane = new PlaneGeometry()
+  const chart = {
+    uv: new Float32Array([0, 1, 1, 1, 0, 0, 1, 1]),
+    index: plane.index.array.slice(),
+    xref: new Uint32Array([0, 1, 2, 3]),
+  }
+  repairCharts([chart], 128)
+  assert.equal(chart.repaired, 1)
+  assert.deepEqual(
+    [...chart.index].map((i) => chart.xref[i]),
+    [...plane.index.array],
+  )
+  const g = remapAtlas(plane, chart)
+  assert.deepEqual(uvWarnings('tile', g, 128, null, 1), ['tile: 1 UV triangles repaired'])
+  assert.ok(uvWarnings('tile', g, 128, 'zy').some((w) => w.includes('edge-on')))
+  assert.ok(g.attributes.tangent.array.every(Number.isFinite))
+})
+test('density changes packing without changing rest geometry or AO and invalidates the bake', async () => {
+  const g = new PlaneGeometry()
+  const parts = [input(g), input(g, { matrix: new Matrix4().makeTranslation(3, 0, 0).toArray() })]
+  const cache = {}
+  const doBake = () =>
+    bakeMaps({ parts: structuredClone(parts), images: new Map(), size: 128 }, cache)
+  await doBake()
+  parts[0].density = 2
+  const b = await doBake()
+  assert.equal(b.baked, 2)
+  const width = ({ uv }) =>
+    Math.max(...uv.filter((_, i) => !(i % 2))) - Math.min(...uv.filter((_, i) => !(i % 2)))
+  assert.ok(width(b.charts[0]) > width(b.charts[1]) * 1.8)
+  assert.equal(cache.surface[0].span, 1)
+  assert.equal((await doBake()).baked, 0)
+  for (const invalid of [{ density: { a: 1 } }, { textures: 128, density: { a: 5 } }])
+    assert.throws(() => assetOptions(invalid), /density/)
+})
+test('feather and channel masks vary roughness smoothly without changing pigment or metalness', async () => {
+  const base = resolveMaterial({ color: '#ff0000', metalness: 1, roughness: 0 })
+  const layer = resolveMaterial({ color: '#00ff00', roughness: 1 })
+  const mask = { height: [0, 1], feather: 0.5, channels: ['roughness'] }
+  const result = await run([input(new PlaneGeometry(), { base, effects: [{ layer, mask }] })])
+  const rough = new Set()
+  for (let i = 0; i < result.output.color.length; i += 4) {
+    if (!result.output.color[i + 3]) continue
+    assert.equal(result.output.color[i], 255)
+    assert.equal(result.output.color[i + 1], 0)
+    assert.equal(result.output.orm[i + 2], 255)
+    rough.add(result.output.orm[i + 1])
+  }
+  assert.ok(rough.size > 24)
+  for (const m of [{ feather: 0.2 }, { channels: [] }, { channels: ['invalid'] }])
+    assert.throws(() =>
+      apply(
+        [],
+        [
+          ['sphere', 's'],
+          ['layer', 's', 'steel', m],
+        ],
+      ),
+    )
+})
+test('dense organic charts cover subpixel triangles and report bake phases', async () => {
+  const { surface } = await import('../src/model/field.js')
+  const g = surface(
+    apply(
+      [],
+      [
+        ['sphere', 'a'],
+        ['sphere', 'b', [0.85, 0.1, 0.4], 0.6],
+        ['sphere', 'cut', [0, 0.83, 0], 0.4, 0.15, '-'],
+      ],
+    ).items,
+    40,
+  )
+  const phases = []
+  const result = await bakeMaps({ parts: [input(g)], images: new Map(), size: 256 }, {}, (phase) =>
+    phases.push(phase),
+  )
+  const { index, uv } = result.charts[0]
+  assert.deepEqual(phases, ['unwrap', 'baking', 'padding'])
+  let subpixel = 0
+  for (let f = 0; f < index.length; f += 3) {
+    const [a, b, c] = [index[f] * 2, index[f + 1] * 2, index[f + 2] * 2]
+    const area =
+      (Math.abs(
+        (uv[b] - uv[a]) * (uv[c + 1] - uv[a + 1]) - (uv[b + 1] - uv[a + 1]) * (uv[c] - uv[a]),
+      ) *
+        256 *
+        256) /
+      2
+    assert.ok(area > 0)
+    if (area < 1) {
+      subpixel++
+      const x = Math.floor(((uv[a] + uv[b] + uv[c]) * 256) / 3),
+        y = Math.floor(((uv[a + 1] + uv[b + 1] + uv[c + 1]) * 256) / 3)
+      assert.ok(result.output.color[(x + (255 - y) * 256) * 4 + 3] > 0)
+    }
+  }
+  assert.ok(subpixel > 100)
+})

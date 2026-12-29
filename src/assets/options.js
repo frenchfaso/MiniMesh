@@ -7,10 +7,22 @@ export function assetOptions(options) {
     typeof options !== 'object' ||
     Array.isArray(options) ||
     !Object.keys(options).length ||
-    Object.keys(options).some((k) => k !== 'triangles' && k !== 'lods' && k !== 'textures')
+    Object.keys(options).some(
+      (k) => k !== 'triangles' && k !== 'lods' && k !== 'textures' && k !== 'density',
+    )
   )
-    throw Error('Expected {triangles, lods, textures} with at least one setting')
-  const { triangles, lods = 1, textures } = options
+    throw Error('Expected {triangles, lods, textures, density} with at least one setting')
+  const { triangles, lods = 1, textures, density } = options
+  if (
+    density !== undefined &&
+    (!textures ||
+      !density ||
+      typeof density !== 'object' ||
+      Array.isArray(density) ||
+      !Object.keys(density).length ||
+      Object.values(density).some((v) => !Number.isFinite(v) || v < 0.25 || v > 4))
+  )
+    throw Error('Use density {meshIdOrGroup:0.25–4} with textures')
   if (triangles === undefined && textures === undefined && options.lods === undefined)
     throw Error('Expected asset settings')
   if (textures !== undefined && ![128, 256, 512, 1024, 2048].includes(textures))
@@ -21,6 +33,7 @@ export function assetOptions(options) {
     throw Error('Expected 1–' + maxLevels + ' total LODs')
   return {
     lods,
+    ...(density && { density }),
     ...(triangles !== undefined && { triangles }),
     ...(textures !== undefined && { textures }),
   }

@@ -1,3 +1,4 @@
+import { progress } from '../api/jobs.js'
 import { BufferAttribute, BufferGeometry, CanvasTexture, SRGBColorSpace, Vector3 } from 'three'
 import { projectUV } from '../model/uv.js'
 import { resolveMaterial } from './recipe.js'
@@ -77,7 +78,12 @@ async function run(data) {
   try {
     return await new Promise((resolve, reject) => {
       worker.onerror = (e) => reject(Error(e.message || 'Texture worker failed'))
-      worker.onmessage = ({ data }) => (data.error ? reject(Error(data.error)) : resolve(data))
+      worker.onmessage = ({ data }) =>
+        data.phase
+          ? progress(data.phase, data.progress)
+          : data.error
+            ? reject(Error(data.error))
+            : resolve(data)
       worker.postMessage(
         data,
         Array.from(data.images.values(), (img) => img.data.buffer),
@@ -91,9 +97,10 @@ async function run(data) {
   }
 }
 
-export async function makeAtlas(meshes, base, context, requested) {
+export async function makeAtlas(meshes, base, context, requested, density = {}) {
   const { recipes, palette, images } = context
   const size = requested ?? 512
+  const priorities = new Set(Object.keys(density))
   const inputs = new Map(),
     ids = new Map()
   // Send one decoded buffer per image. Keep data URLs out of worker messages.
@@ -116,7 +123,10 @@ export async function makeAtlas(meshes, base, context, requested) {
   const parts = recipes.map(({ o, spec, auto, matrix }, i) => {
     const mesh = meshes[i],
       low = base[i]
+    const name = o.mode === 'mesh' ? o.id : o.group
+    priorities.delete(name)
     const part = {
+      density: Object.hasOwn(density, name) ? density[name] : 1,
       bake: !!requested || auto,
       flat: mesh.material.flatShading,
       matrix: mesh.isSkinnedMesh ? mesh.matrix.toArray() : matrix,
@@ -154,6 +164,8 @@ export async function makeAtlas(meshes, base, context, requested) {
       uv: low.attributes.uv?.array,
     }
   })
+  if (priorities.size)
+    throw Error('Unknown density target ' + [...priorities][0] + '. Use mesh ID or field group')
   const { charts, output, baked } = await run({ parts, images: inputs, size })
   const maps = Object.fromEntries(
     Object.entries(output).map(([k, data]) => [
@@ -179,6 +191,7 @@ export async function makeAtlas(meshes, base, context, requested) {
   const geometries = base.map((g, i) => (charts[i] ? remapAtlas(g, charts[i], parts[i].flat) : g))
   return {
     materials,
+    charts: charts.map((chart) => chart?.repaired ?? 0),
     geometries,
     size,
     baked,

@@ -1,0 +1,99 @@
+import { cellPath, compactRecipe } from '../surface/sheets.js'
+import { maps } from '../model/materials.js'
+import { primitive } from '../model/topology.js'
+import { shapes } from '../api/commands.js'
+
+// Write ordinary replay tuples, never trust or serialize live Three.js objects.
+// Cages preserve face order, vertex numbering and morph/weight targets.
+function cage(o) {
+  const { shape, vertices, faces, flow } = o
+  if (!flow && shapes.includes(shape)) {
+    const base = primitive(shape)
+    if (JSON.stringify([vertices, faces]) === JSON.stringify([base.vertices, base.faces]))
+      return shape
+  }
+  return { shape, vertices, faces, ...(flow && { flow }) }
+}
+export function snapshot(state) {
+  const rows = [],
+    sheets = new Set()
+  function track(path) {
+    if (cellPath(path)) sheets.add(path.slice(1).split('.')[0])
+  }
+  function write(model) {
+    const used = new Set()
+    for (const o of model.items) {
+      if (o.mat) used.add(o.mat)
+      track(o.map)
+      for (const e of o.effects ?? []) {
+        if (e.layer) used.add(e.layer)
+        track(e.mask?.mask)
+        for (const p of e.project ?? []) track(p.image)
+      }
+    }
+    for (const key of used) {
+      track(key)
+      const spec = model.palette.get(key)
+      if (!spec || cellPath(key)) continue
+      for (const k of maps) track(spec[k])
+      const props = Object.keys(spec).length ? spec : { color: null }
+      rows.push(['mat', key, props])
+    }
+    const groups = new Set()
+    for (const o of model.items) {
+      const { id, p, s, r, group } = o
+      if (o.mode === 'mesh') {
+        rows.push(['mesh', id, cage(o), p, s, r])
+        if (o.sub) rows.push(['sub', id, o.sub])
+      } else {
+        rows.push([o.shape, id, p, s, o.blend, o.subtract ? '-' : '+', r, group])
+        if (groups.has(group)) continue
+        groups.add(group)
+        if (o.res != null) rows.push(['res', group, o.res])
+      }
+      if (o.mat) rows.push(['paint', id, o.mat])
+      if (o.map) rows.push(['map', id, o.map])
+      if (o.uv) rows.push(['uv', id, ...o.uv])
+      for (const e of o.effects ?? []) {
+        if (e.project) rows.push(['project', id, e.project])
+        else rows.push(['layer', id, e.layer, { ...e.mask, ...(e.uv && { uv: e.uv }) }])
+      }
+    }
+    for (const m of model.motion ?? []) rows.push(m.tuple)
+    if (model.asset) rows.push(['asset', model.asset])
+    for (const n of model.nodes?.values() ?? []) {
+      rows.push(
+        n.source ? ['instance', n.source, n.id, n.p, n.parent] : ['node', n.id, n.parent, n.p],
+      )
+      for (const [type, opts] of Object.entries(n.components)) rows.push(['add', n.id, type, opts])
+    }
+    for (const n of model.nodes?.values() ?? [])
+      for (const signal of n.signals) rows.push(['on', n.id, ...signal])
+  }
+  if (state.active) {
+    // Declare all definitions first, including forward references.
+    for (const name of state.scenes.keys()) rows.push(['scene', name])
+    for (const [name, model] of state.scenes) {
+      rows.push(['scene', name])
+      write(model)
+    }
+    rows.push(['scene', state.active])
+  } else write(state)
+  const declarations = []
+  for (const id of sheets) {
+    const sheet = state.sheets.get(id)
+    if (!sheet) throw Error('Missing atlas ' + id)
+    const row = [
+      'atlas',
+      id,
+      { ...sheet.sources, ...(sheet.normalScale != null && { normalScale: sheet.normalScale }) },
+    ]
+    if (typeof sheet.columns === 'number') {
+      const names = Array(sheet.columns * sheet.rows).fill(null)
+      for (const [key, [x, y]] of sheet.cells) names[y * sheet.columns + x] = key
+      row.push(sheet.columns, names)
+    } else if (sheet.columns) row.push(sheet.columns)
+    declarations.push(row)
+  }
+  return compactRecipe(declarations.concat(rows))
+}

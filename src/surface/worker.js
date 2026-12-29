@@ -4,7 +4,9 @@ import { bakeMaps } from './bake.js'
 const cache = {}
 self.onmessage = async ({ data }) => {
   try {
-    self.postMessage(await bakeMaps(data, cache))
+    self.postMessage(
+      await bakeMaps(data, cache, (phase, progress) => self.postMessage({ phase, progress })),
+    )
   } catch (error) {
     self.postMessage({ error: error.message })
   }

@@ -4,6 +4,7 @@
 
 Open the app in the integrated browser and discover WebMCP tools in that tab.
 Call `mm_query` with `{"op":"start"}` for current state and a short workflow.
+Use `mm_help` with one of `search` (English goal), `topic` (guide) or `commands` (signatures).
 Read [Start](docs/minimesh.md#start) if working from files. Load only the relevant
 sections. Use the existing tab for edits and a fresh tab for experiments.
 Verify each meaningful pass with a screenshot of the tab you edited.

@@ -14,7 +14,7 @@ Open [MiniMesh](https://frenchfaso.github.io/MiniMesh/) in the integrated browse
 
 ## Start
 
-`mm_query({"op":"start"})` once per tab. For workflows use `{"op":"help","topic":"techniques"}`. For signatures use `{"op":"help","id":"mesh bev stats"}` (? optional) or topic commands.
+`mm_query({"op":"start"})` gives state + map. For docs alone use `mm_help({})`. Pass one field to mm_help · `{"search":"bend a tail"}`, `{"topic":"techniques"}` or `{"commands":"mesh bev stats"}` (? optional).
 
 Topic → mm_exec edits or mm_view previews. After | use mm_query op.
 
@@ -57,7 +57,7 @@ fallback JS CLI
 {"commands":[["mesh","shell","box"],["bev",".",0.2],["sub",".",2],["frame"]]}
 ```
 
-Screenshot this tab. Reuse @assets. Save before reload.
+Screenshot this tab. Save before reload.
 
 ## Recovery
 
@@ -69,6 +69,8 @@ Screenshot this tab. Reuse @assets. Save before reload.
 - n > 0 but tri = 0 → check subtractive fields. Otherwise check refs opacity and frame unless matching a calibrated sheet.
 - Recipe starts with clear. Replay in a fresh tab. Save the current project before reloading. See `library` or `export`.
 - Missing tools → rediscover in the target tab. Check `fallback` for direct JS and local CLI access.
+
+Related · [basics](#basics) · [library](#library)
 
 ## Techniques
 
@@ -103,6 +105,8 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 
 Block out the silhouette. Check width in front, depth from left and offsets from top. Fix proportions with set before editing faces or vertices. Inspect the back with camera before export.
 
+Related · [examples](#examples) · [basics](#basics)
+
 ## Character
 
 1. **Calibrate first** · Stage the sheet (library), then query images. See `refs` for crop, center and fitrefs. Align feet and eye height across front and side views. Scale both from the same landmarks. Avoid frame while tracing.
@@ -117,6 +121,8 @@ Example continuous tail from a box in an empty tab. Negative Z is back. Omit fra
 {"commands":[["mesh","body","box"],["loft","body",[[0,0,-1.5,0.65],[0,0.3,-3,0.4],[0,1,-5,0.07]],{"from":1,"sub":2}],["frame"]]}
 ```
 
+Related · [refs](#refs) · [mesh](#mesh) · [pbr](#pbr)
+
 ## Robot
 
 For a robot in a T-pose, put the centerline at X=0. Match head, torso and hip heights to the front view. Use `profiles` for tapered limbs and `hard_surface` for the helmet. Give every moving part its own mesh ID. Leave a visible joint between shells. Check the side view for gaps or buried joints. Use the robot template in `rig` to animate separate shells.
@@ -126,6 +132,8 @@ Example shoulder and upper arm pair. A cylinder runs along local Y, so rotate Z 
 ```json
 {"commands":[["mesh","chest","box",null,[0.65,0.8,0.48]],["bev",".",0.28],["sub",".",2],["mesh","joint_L","sphere",[0.78,0.5,0],0.23],["sub",".",1],["mesh","arm_L","cylinder",[1.37,0.5,0],[0.2,0.43,0.2],[0,0,-90]],["bev",".",0.12],["sub",".",1],["mirror","joint_L","joint_R"],["mirror","arm_L","arm_R"],["frame"]]}
 ```
+
+Related · [hard_surface](#hard_surface) · [rig](#rig)
 
 ## Profiles
 
@@ -137,6 +145,8 @@ Example bottle. The neck radius goes from 1 to 0.4 and then stays constant. Add 
 {"commands":[["mesh","bottle","cylinder"],["ex",".",1,0.15],["ex",".",1,0.55],["edit",".","face",1,null,null,[0.4,1,0.4]],["ex",".",1,0.6],["ex",".",1,0.08],["sub",".",2],["frame"]]}
 ```
 
+Related · [mesh](#mesh) · [subdivision](#subdivision)
+
 ## Organic
 
 Use fields for a continuous skin. Overlap the large masses first, then tune the incoming field's blend width. If a seam must remain visible, use separate groups or a mesh. Cut recesses with a negative field in the same group. A cut must intersect the surface to show. It cannot cut a polygon mesh. Keep tiny hard details as independent meshes if sampling loses them.
@@ -147,6 +157,8 @@ Example creature head with fused ears and recessed eyes. The bare shape name cre
 {"commands":[["sphere","head",null,[1,0.9,0.85]],["sphere","ear",[0.73,0.68,0],0.38,0.2],["mirror","ear","earR"],["sphere","socket",[0.34,0.1,0.78],0.17,0.04,"-"],["mirror","socket","socketR"],["frame"]]}
 ```
 
+Related · [meta](#meta) · [character](#character)
+
 ## Hard_surface
 
 For a rounded enclosure, start with a scaled mesh box. Bevel controls corner width, subdivision softens the transition. If edges pinch, reduce the bevel and inspect the cage. Use a second shallower box for a visor or raised panel. Check depth in the left view so the surfaces overlap slightly and never coincide. For low-poly parts skip subdivision.
@@ -156,6 +168,8 @@ Example casing with four raised ribs. An array includes the source. Finish its b
 ```json
 {"commands":[["mesh","case","box",null,[1.3,0.8,0.55]],["bev",".",0.26],["sub",".",2],["mesh","rib","box",[-0.45,0,0.55],[0.07,0.4,0.055]],["bev",".",0.18],["sub",".",1],["array","rib",4,[0.3,0,0]],["frame"]]}
 ```
+
+Related · [mesh](#mesh) · [materials](#materials)
 
 ## Subdivision
 
@@ -171,15 +185,24 @@ Compare the same beveled cage at levels 0, 1 and 2 from left to right in front v
 {"commands":[["mesh","flat","box",[-2.5,0,0]],["bev",".",0.35],["copy","flat","soft",[2.5,0,0]],["sub",".",1],["copy","soft","smooth",[2.5,0,0]],["sub",".",2],["frame"]]}
 ```
 
+Related · [mesh](#mesh) · [stats](#stats)
+
 ## Basics
 
 `mm_query` reads this tab. Start includes status and a map. For a known task, `{"op":"start","topic":"terrain"}` replaces the map with one guide. Parts group IDs by mode.shape. For long inventories use list or animation. When nodes are present, query tree for instances even if n is zero. Status gives n local editable items (0 for imported models), tri triangles including instances, history counts, layout, renderer and playback.
 
-- `{"op":"help","topic":"mesh"}` returns the mesh guide. For just the syntax, `{"op":"help","id":"mesh bev stats"}` accepts 1–12 operation names and returns tool, arguments and help topic per match. Names can also be node types, terrain maps or export formats. Use named fields for mm_query and positional tuples inside commands for mm_exec and mm_view. Pose and weights have both read and edit forms.
+Use `mm_help` for documentation. It reads no scene data. Skip the overview if you already have the map.
+
+- **Goal** · `{"search":"bend a dinosaur tail"}` ranks up to four local matches using English keywords and synonyms. Each suggestion gives command names, purpose and topic. For a broad task start with `{"topic":"techniques"}`.
+- **Guide** · `{"topic":"mesh"}` returns the section with examples. Follow a related topic by passing its name. Use topic commands for the full index.
+- **Syntax** · `{"commands":"edit ex sub"}` returns the tool, arguments and relevant defaults for 1–12 names. Node types, terrain maps and export formats also work. Use named fields for mm_query, positional tuples inside commands for mm_exec and mm_view. Pose and weights have both read and edit forms.
+- **Combined reads** · Existing mm_query calls with op help and topic or id still work in a batch.
 - `{"op":"batch","queries":[{"op":"stats","top":3},{"op":"get","id":"shell"}]}` returns 1–8 reads in order. No nesting.
 - `{"op":"get","id":"shell","kind":"face","ids":[0,4]}` returns rows starting with row ID, then vertex indices (vertex rows give XYZ). Kinds vertex, edge, face. Omit kind and ids for a summary. Omit ids for all rows up to 256. Larger results give a count unless you set `"inline":true`.
 - `mm_exec` accepts up to 256 scene items. IDs match `[A-Za-z0-9_.-]{1,60}`, case sensitive, unique. "." targets the last touched part in this batch. After a scene switch or at batch start it defaults to the last part in that scene. Prefer IDs across passes. Omit trailing defaults, skip slots with null.
 - P position XYZ, S scalar or XYZ scale, R XYZ degrees. Defaults zero except scale 1. +X right, +Y up, +Z front. Box ±1. Cylinder/cone along Y, height 2, radius 1. Capsule radius .58, height 2.7. Torus around Y, radii .72/.28.
+
+Related · [techniques](#techniques) · [recovery](#recovery)
 
 ## Stats
 
@@ -195,12 +218,16 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 
 `vertices` counts position entries in render buffers, `triangles` counts rendered triangles after subdivision or field extraction. `bounds` gives world [minXYZ,maxXYZ] rounded to five decimals, null for no surface. `cage` counts editable polygon vertices, edges and faces before subdivision, excluding fields. Guides and references are excluded from all counts.
 
+Related · [mesh](#mesh) · [export](#export)
+
 ## Meta
 
 - Meta for organic shapes: `[shape,id,P,S,blend,sign,R,group]`. Shapes sphere, box, capsule, cylinder, cone, torus. Sphere S is radius. Each group (default "main") merges additions in order, then cuts with "-" fields. Blend is the incoming smooth-union/cut width in world units, default 0.4, zero sharp. The first positive field provides the seed. Use `["blend",id,width,sign]` to revise. Keep distant parts in separate groups, since each group shares a sampling grid (default 76³). Features thinner than a few cells can vanish.
 
 - `["res","main",1]` sets the whole group to level 0–4 (32³, 64³, 96³, 128³, 192³). Use null for 76³. Set after the first field. Later fields in that group inherit it. Block out at 0–1, refine at 2, reserve 3–4 for close-ups. Sampling cost grows cubically. Inspect `{"op":"stats","id":"body"}` by field ID for resolution and triangle count. Set resolution before skin weights and morphs because vertex IDs change.
 - `["freeze","main","shell"]` replaces the group including cuts with one editable triangle mesh. Output ID defaults to the group name. The mesh keeps its material, projection and world origin. Undo restores the fields. Freeze before rigging. For a first polygon pass try `[["res","main",0],["freeze","main","shell"]]` then query selected faces. High levels create dense cages and may exceed the subdivision budget. Keep fields live if you only need export or skinning.
+
+Related · [organic](#organic) · [mesh](#mesh)
 
 ## Mesh
 
@@ -214,10 +241,14 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 - **Proportional edit** · `["edit","snout","face",1,[0,0,0.2],null,null,1.5]` moves the cap and smoothly pulls nearby rings. The final radius is measured along cage edges in local units from the nearest selected vertex. Selected vertices get the full transform. Influence fades to zero at the radius, without crossing gaps or disconnected shells. Choose a radius larger than one edge. Omit it or use 0 for selection only. Works with vertex, edge and face IDs, rotation and scale. For a spatial region regardless of connectivity use the sphere or box brush.
 - `["bev",id,width]` chamfers all edges. Append kind and IDs for selected vertices, edges or face borders. Start small, below half the shortest adjacent edge. Inspect IDs again after topology changes. Use simple closed cages, avoid intersecting cuts. `["sub",id,level]` Catmull–Clark 0–3, keeps cage editable. See `subdivision` for level selection and edge control.
 
+Related · [profiles](#profiles) · [subdivision](#subdivision) · [deformation](#deformation)
+
 ## Transform
 
 - Absolute `["set",id,P,S,R]` (null keeps value). Relative `["move",id,P]`, `["scale",id,S]`, `["rotate",id,R]`.
 - `["copy",id,newId,offset]`, `["mirror",id,newId,"x"]` (world x/y/z plane), `["array",id,total,offset,rotationStep]` (includes original, copies id1, id2…). Copies are independent. `["del",id]` removes one, `["clear"]` removes all.
+
+Related · [mesh](#mesh) · [scenes](#scenes)
 
 ## Materials
 
@@ -238,6 +269,8 @@ See `pbr` for textured finishes. Use `mm_exec` to define or patch a shared MeshS
 - Layer only selected channels with `["layer","body","scales",{"uv":["triplanar",2],"channels":["normal","roughness"]}]`. Names are color, normal, roughness, metalness, ao and emissive. Omit for all. Add `"feather":0.1` to a box or height mask for a smooth inward fade in model units.
 - Combine masks by multiplication. Strength 0–1 for edge, cavity, up, noise, opacity. Use height [minY,maxY], box [minXYZ,maxXYZ] in model rest space or mask (grayscale bitmap, white reveals). Omit masks with {} for full coverage. Inspect via `mm_query` materials + id.
 
+Related · [pbr](#pbr) · [textures](#textures)
+
 ## PBR
 
 Choose the smallest set that reads at game distance. Use `mat` for uniform surfaces, `pbr` for one textured finish, `atlas` for a sheet of finishes or details. For a hero sheet use `map_generation` for layout and aligned image prompts. For repeatable microdetail use tileable patterns with a triplanar layer.
@@ -254,6 +287,8 @@ Choose the smallest set that reads at game distance. Use `mat` for uniform surfa
 - `mm_query({"op":"check"})` samples active scene materials for suspect normals, flat roughness, intermediate metalness, size or edge mismatches and unused maps. Also flags collapsed UVs, repairs, subpixel triangles and near-edge-on planar projections. Inspect suspect areas in shade uv, albedo and normal. Warnings are heuristics.
 - Compare `["light","inspect",0]` and `["light","inspect",60]` via mm_view. Check individual channels with shade. Bake once at final quality via asset or mm_export.
 
+Related · [map_generation](#map_generation) · [textures](#textures) · [export](#export)
+
 ## Map_generation
 
 For landscape elevation and material masks, see `terrain_maps`.
@@ -269,6 +304,8 @@ Optional when the task calls for new textures and the agent has an image tool. M
 - **Metalness** · “Binary mask. White only on exposed metal including screws and chips. Black paint, ink, rubber and dirt.”
 
 Prefer scalar metalness on uniform finishes. AO comes from geometry at bake time. Without image generation, use presets, layers and optional heightMap or bump. See `materials` and `textures`. Check alignment before baking, especially small screws and lettering.
+
+Related · [pbr](#pbr) · [terrain_maps](#terrain_maps)
 
 ## Textures
 
@@ -298,6 +335,8 @@ For calibrated refs use `["project","shell",["front","left","back"]]`. Views ble
 - heightMap generates tangent normals. Adjust bump (−10 to 10, default 1 with height). Color alone needs explicit bump. Use for grain, avoid on lettering. variation (0–1) modulates roughness by luminance or noise. normalScale (0–10, default 1) scales normalMap. Explicit normalMap, aoMap, roughnessMap and metalnessMap take priority.
 - Layers, projections, auto, triplanar and generated maps use a shared 512 px preview atlas. Export inherits this size unless overridden. Inspect shade albedo, normal, roughness, metalness, ao or uv. Set asset textures for final quality. See export.
 
+Related · [pbr](#pbr) · [refs](#refs) · [materials](#materials)
+
 ## View
 
 - `["light","soft"]` via mm_view. Choose studio (default), soft, hard, outdoor, inspect (HDR panels), a same-origin .hdr URL or an uploaded Radiance HDR ID. Optional absolute yaw in degrees, default 0. Try `["light","inspect",45]` for reflections. Lighting is preview only.
@@ -312,6 +351,8 @@ Batch these with reference settings. Only wireframe and xray accept custom shadi
 - `["fitrefs",1.1]` frames references even without geometry. `["ortho",[0,1,0],7]` sets shared world target and visible height. `["zoom","ortho",2]` doubles magnification. `["pan","ortho",[0,0.4,0]]` moves the target up in world space. Individual views also accept local deltas e.g. `["pan","top",[0.1,0.2]]`. Geometry and reference always move together. Avoid a trailing frame while matching a sheet, as it reframes the model.
 - `["shade","front","wireframe",0.45]` shows polygon edges after subdivision, or triangle edges on fields. Prefer `["shade","ortho","xray",0.2]` on dense fields (opacity per surface). `["shade","all","clay"]` uses neutral diffuse shading. `["shade","all","solid"]` restores lit materials. `["overlay","all",true]` adds visible edges to both solid and clay. Use false to remove. The flag persists through wireframe and xray. Targets front, top, left, perspective, ortho or all.
 - `mm_query({"op":"refs"})` reports current calibration and shading. These display tuples can share a batch with geometry. They persist across geometry clear/undo but reset on reload. Keep the setup batch separately. Only project snapshots reference images into the recipe. Preview styling stays out of exports.
+
+Related · [refs](#refs) · [playback](#playback)
 
 ## Refs
 
@@ -334,6 +375,8 @@ Example for a 3072×1024 PNG with square front, left and top panels. The same im
 - `["ref","left",{"center":[0,1],"flip":true,"layer":"front","opacity":0.35}]` patches only these fields without reloading. Center [right,up] in scene units defaults to [0,0]. Front uses X,Y. Left uses Z,Y. Top uses X,−Z. Flip mirrors horizontally. Layer "back" (default) or "front" draws behind or over the mesh. Opacity 0 hides it. `["ref","ortho",null]` unloads all.
 - Align feet and eye line in front/left and shoulders in front/top before sculpting. For a character H units tall covering p pixels of a crop h pixels high, set height to H×h/p. Take a screenshot, correct center/height, then leave calibration fixed.
 
+Related · [character](#character) · [view](#view) · [textures](#textures)
+
 ## Animation
 
 Use `mm_exec` for persistent edits. Use explicit IDs in motion commands, including `@main` for an entire default field group. Start with a hinge for a hard part, `rig` and `poses` for articulated characters or `deformation` for continuous skin. Try this in an empty tab.
@@ -347,6 +390,8 @@ Use `mm_exec` for persistent edits. Use explicit IDs in motion commands, includi
 - `["keys",id,channel,[[seconds,value],...],ease?]` replaces a channel. Times increase within the clip. Ends hold. Ease is linear (default), smooth, smoother, in, out or step. Use null instead of rows to remove a track. Channels p, r, s take XYZ triples of local position offsets, rotation degrees and positive scale factors from rest. px, ry, sz etc. take scalars. m:name drives a morph weight. Avoid overlapping full and component tracks.
 - `["bake",fps,tolerance?]` controls export for all clips. See `export`. For a broken loop, see `diagnostics`.
 
+Related · [rig](#rig) · [motion](#motion) · [playback](#playback)
+
 ## Rig
 
 Use `["pivot",id,worldXYZ]` for hinges. `["parent",idOrIds,parentOrNull]` preserves rest placement. Create joints in parent-first order with `["bone",id,parentOrNull,worldXYZ]`. Animate local rotations for FK. Query `{"op":"rig"}` for bones, parents, skins and morphs or include a node id to inspect its pivot and children. Keep IDs distinct across parts and joints.
@@ -356,11 +401,15 @@ For a T-pose facing +Z with left on +X try `["autorig","robot"]` on separate she
 - Templates robot (rigid by default), humanoid, bird, quadruped and chain (skin by default). For flexible hoses, chain places count joints along the longest axis.
 - Optional third argument `{"prefix":"a_","ids":["torso","hat"],"bind":"rigid","mapping":{"hat":"a_head"}}`. ids defaults to all surfaces. bind can be rigid, skin or none. mapping overrides rigid parenting. For chain, count is 2–64. Use prefixes and separate ids for multiple characters.
 
+Related · [poses](#poses) · [deformation](#deformation) · [ik](#ik)
+
 ## Poses
 
 Save reusable local offsets with `["pose","raise",{"arm_L":[0,0,50],"root":{"p":[0,0.1,0]}}]`. A triple means XYZ rotation in degrees. Objects accept p, r, s. `["flip","raise","other"]` mirrors X and swaps _L and _R. In a clip use `["poses",[[0,"raise"],[0.5,"other"],[1,"raise"]],"smooth"]`. Missing channels in the union return to rest. Poses expand to keys when applied. Reapply after editing a pose.
 
 Query `{"op":"pose","id":"hand_L","clip":"Wave","time":0.5}` for world position and local offsets without moving the playhead. Omit id for all controls. With clip, time defaults to zero. Omit both clip and time for the displayed pose.
+
+Related · [animation](#animation) · [ik](#ik)
 
 ## IK
 
@@ -372,6 +421,8 @@ For planted hands or feet, give the chain root, descendant tip, target and optio
 
 `["ik","arm","hand","goal",[0,0,1]]` solves throughout the clip. `["pole","arm",[0,0,-1]]` overrides the bend. Two links use an analytic solution with pole. Longer chains use iterative CCD. `["limit","elbow","z",-90,15]` clamps a local angle after solving, which may move the tip off target. Check pose and diagnostics. Keep chain scales uniform.
 
+Related · [constraints](#constraints) · [motion](#motion)
+
 ## Constraints
 
 Place rules before the first clip for global behavior or after selecting a clip for local behavior. Each layer evaluates rules in order then solves IK. Limits apply after IK. Attachments and grabs then follow the solved pose. Avoid circular dependencies.
@@ -379,6 +430,8 @@ Place rules before the first clip for global behavior or after selecting a clip 
 - `["lookat",id,target]` aims +Z at a node or world point. `["pin",id,xyz]` locks world position.
 - `["follow",id,target,offset?]` copies world position plus world offset. `["attach",id,target,offset?]` also follows orientation and uses a target-local offset. Use parent for permanent rigid links.
 - `["distance",id,target,length]` sets world separation. `["copyrot",id,target,factor?]` copies local Euler angles times a factor (default 1). These targets are node IDs.
+
+Related · [ik](#ik) · [rig](#rig)
 
 ## Deformation
 
@@ -392,6 +445,8 @@ Finish topology, subdivision and UVs first. Vertex numbers refer to evaluated ge
 - `["weights",id,selection,{"base":1,"tip":3}]` normalizes up to four influences. Selection is "*" for all, render indices or [minXYZ,maxXYZ]. Query 1–128 render indices via `{"op":"weights","id":"stem","ids":[0,1]}`.
 - `["morph",id,name,[[index,dx,dy,dz],...]]` or `{"box":[minXYZ,maxXYZ],"delta":[dx,dy,dz]}` adds local displacements. Drive m:name with scalar keys, typically 0–1.
 
+Related · [rig](#rig) · [animation](#animation)
+
 ## Motion
 
 Select a clip. Put base keys first, then add procedural detail. Use seconds, degrees and Hz.
@@ -401,9 +456,13 @@ Select a clip. Put base keys first, then add procedural detail. Use seconds, deg
 - `["reach",root,tip,target,pole?]` eases toward an IK target over the clip. `["grab",prop,target,time,offset?]` starts attachment at time. Use the hand as target for a held prop.
 - `["mix","Soft","Idle","Wave",0.35]` creates a clip weighted 35% toward Wave. Two base clips share normalized time over the longer duration. The first sets repeat mode. Recreate mixes after replacing a source.
 
+Related · [ik](#ik) · [diagnostics](#diagnostics)
+
 ## Retarget
 
 For matching rest axes use `["retarget","Walk","SmallWalk",["a_","b_"],0.7]` to copy a base clip to another prefix. Or pass an explicit ID map like `{"arm":"wing","hand":"tip"}`. Unmapped IDs stay unchanged. Optional scale multiplies translation distances, points and offsets, including world targets relative to the origin. Rotations stay unchanged. Copy before mixing or contact fixes. Check foot placement and orientation on the destination rig.
+
+Related · [rig](#rig) · [library](#library)
 
 ## Diagnostics
 
@@ -415,6 +474,8 @@ Apply only the correction needed in the selected clip, then rerun the query and 
 - `["fix","ground","root",{"feet":["sole_L","sole_R"],"floor":0}]` lifts root to prevent penetration.
 - `["fix","slide","foot_L",{"root":"leg_L","start":0,"end":0.3,"point":[0,0,0],"pole":[0,0,1]}]` holds the tip by IK in a contact window. Check both boundaries for pops.
 
+Related · [motion](#motion) · [playback](#playback)
+
 ## Playback
 
 Combine camera and playback in one `mm_view` call. Read `mm_query({"op":"playback"})` for state.
@@ -423,6 +484,8 @@ Combine camera and playback in one `mm_view` call. Read `mm_query({"op":"playbac
 - `["seek","Wave",0.5]` pauses at 0.5 s. `["play","Wave",0.5]` plays at half speed (default 1). `["pause"]` holds. `["stop"]` restores rest. Play, seek or stop exits a sheet.
 - `["debug",{"bones":true,"ik":true,"trails":["hand_L"],"onion":0.1}]` overlays joints, targets, paths and poses at ±0.1 s in regular views. Use a subset or `["debug",{}]` to clear.
 - For interactive testing see `controller`. Query `gamepads` for device issues.
+
+Related · [diagnostics](#diagnostics) · [controller](#controller)
 
 ## Scenes
 
@@ -437,6 +500,8 @@ Name the current model once. Check `tree` first in a populated tab. Each later `
 - `add id type options?` sets one component. thirdPerson expands to input (deadzone), motor (turn, jump, gravity, step, mantle, vault, roll), animator (clip slots, speed) and orbit (distance in character heights, fov, sensitivity). One controlled body per level. Put the other three on it or descendants. Third person needs one animated instance. First person can use an empty node. An orbit child's P offsets the aim point. Add gym (station) outside the motor for traversal.
 - `["add","zone","trigger",{"radius":3}]`, `["on","zone","enter",["move","door",[0,2,0]]]`. Trigger enter/exit uses player center. Motor emits jump/land in gyms. Actions move by XYZ or show by boolean. Signals reset on exit.
 - Query `tree` for scenes and [path,parent,source,...components], optional id limits the subtree. Query `components` with a path for settings and live position. Use `list` and `get` for local parts. The `stats` query includes instances. See `nodes` for presets and configuration. Save the project as recipe. Export GLB/glTF from a model scene.
+
+Related · [nodes](#nodes) · [terrain](#terrain) · [library](#library)
 
 ## Terrain
 
@@ -455,6 +520,8 @@ Check the result in one read via `mm_query({"op":"batch","queries":[{"op":"terra
 - `mm_query` terrain gives bounds in Y, keys and per-view [visible patches, ground triangles]. Add id for one rule. ground takes 1–64 points [[x,z],…] in world space, returns [height,nearestSampleSlope,material] or null. ray uses from/to XYZ and returns the first terrain or box hit. route takes world XZ endpoints and estimates four-neighbor reachability on bare ground using a 1.8 m walker and conservative box margins. It excludes jumps and stacked floors. Use `mm_view` with `["shade","top","slope"]`, walk (slope threshold), surface (layer palette) or solid.
 - Play via `mm_view` with `["controller"]`. Without a motor a temporary walker spawns near center. To choose the start, add firstPerson to a node. Without clips it walks at up to 5 m/s (animator.speed). Use `["add","hut","snap"]` for terrain-relative Y and `["add","hut","collider",{"box":[4,3,5],"offset":[0,1.5,0]}]` for solid full extents. Terrain replaces gym. Stop via `["controller",false]` or Esc. Save the project as a recipe, including source scenes and procedural rules.
 
+Related · [terrain_maps](#terrain_maps) · [nodes](#nodes) · [controller](#controller)
+
 ## Terrain_maps
 
 Use either map or both. Import via `library`. Prefer @texture names or temporary $IDs. Same-origin paths and atlas cells also work. With two saved textures, run in an empty tab:
@@ -469,6 +536,8 @@ Use either map or both. Import via `library`. Prefer @texture names or temporary
 - If generating images, request a square overhead elevation field with smooth gradients, no lighting, labels or texture. Edit that image into a flat aligned zone mask using black, pure red, green and blue. Avoid shadows and JPEG artifacts. Check orientation and scale before detailing. Repeating add replaces terrain options, so include both maps again. Stamps and scatter persist.
 - No matching PBR maps required. Geometry supplies normals. Tile optional color, normal and packed ORM per surface. Material heightMap is separate from terrain heightmap.
 
+Related · [terrain](#terrain) · [library](#library)
+
 ## Library
 
 1. Search first via `mm_query({"op":"assets","kind":"model","id":"pine"})`. Both filters optional. Kinds model, scene, texture, material, animation. Returns project scene names and up to 40 saved [name,kind,triangles?,size?] or [name,kind,partCount]. Pass next as offset. Use id `@pine` for details. Humans browse with B. Viewing previews leaves the editor unchanged.
@@ -482,6 +551,8 @@ Use either map or both. Import via `library`. Prefer @texture names or temporary
 - Prefer GLB. Also accepts glTF, OBJ + MTL and FBX. Include referenced images and .bin with unique filenames. External network resources are unavailable. Imported models retain hierarchy and supported clips. Open a model and query animation, then play, seek or sheet. Play Mode loops the first imported clip on instances. For static models with one material per mesh use `["open","pine","Tree","editable"]` to bake transforms into editable triangle cages. Check UVs and finishes. Use instance for rigs. The source tuple is for replay only.
 - Browser storage is local to this origin. Export format minimesh to transfer the compact project with embedded dependencies. Import .minimesh or self-contained MiniMesh recipe JSON through files, then open by name. Camera and preview settings stay local.
 
+Related · [scenes](#scenes) · [export](#export)
+
 ## Nodes
 
 `mm_query({"op":"nodes"})` lists types. Add `id:"car"` for its expansion and defaults, or `id:"drive"` for units and ranges. `components` with node path reads live settings. See `scenes` to create instances.
@@ -494,6 +565,8 @@ Use either map or both. Import via `library`. Prefer @texture names or temporary
 - Tune a component by replacing its options, e.g. `["add","kart","drive",{"accel":10}]`. Omitted fields reset to defaults. A preset replaces controller components on that node. `remove id component` detaches one. Finish the replacement in the same batch.
 - Extend by composing base nodes. For a shoulder camera, use `[["remove","player","orbit"],["node","pivot","player",[0.3,0.2,0]],["add","pivot","orbit",{"fov":60}]]`. Attach trigger nodes and `on` actions for gameplay. Save reusable assemblies as named scenes. Use one input, one motor (motor, flight or drive) and one camera (orbit, or eyes for characters). Character motors also require animator. New component implementations require source code.
 
+Related · [scenes](#scenes) · [controller](#controller)
+
 ## Controller
 
 `mm_view({"commands":[["controller",{"gym":"jump"}]]})` previews one character with in-place clips. `["controller"]` starts at the entrance. Other lanes are walls, ramp, stairs, step, vault, drop and grab. Set gym false for an empty stage. A composed level moves only its motor subtree. A standalone character moves as a whole. Esc, Start or `["controller",false]` restores the editor view. Leaving the gym removes its geometry, stops playback and resets the rig to its modeling pose. With gym false the previous pose and playback resume. Preview stays out of exports.
@@ -505,6 +578,8 @@ Use either map or both. Import via `library`. Prefer @texture names or temporary
 - Jump toward a high ledge for Hang. Keep pushing to Climb, pull back to drop. Hold north/L for manual grip, then jump to climb or release to drop. Fall follows descent speed. Land or HardLand follows drop height. Add RollLand (one forward shoulder roll in place) for moving drops ≥1.1 heights with clear ground ahead. Test at full tilt in drop. Motor roll sets the threshold, 0 disables it.
 - Override with `["controller",{"a":"Wave","back":"Retreat","speed":3}]`. Slots idle, walk, back, left, right, run, sprint, dodge, a, b, x, y, step, vault, mantle, hang, climb, fall, land, hardLand, rollLand accept clip names or null. Speed sets walking units/s.
 - Query playback for controls, velocity, blend [from,to,weight], mapping, offset, facing, orbit and gym state (rise or impact during traversal). Query gamepads for device issues. If empty, focus the page and press a pad button. Verify SDL mappings with the user.
+
+Related · [nodes](#nodes) · [motion](#motion) · [terrain](#terrain)
 
 ## Examples
 
@@ -521,6 +596,8 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 ```json
 {"commands":[["mesh","m","box",null,[1,0.55,0.7]],["ex",".",4,1.2],["edit",".","face",4,null,null,0.6],["bev",".",0.12],["sub",".",2],["frame"]]}
 ```
+
+Related · [techniques](#techniques) · [mesh](#mesh) · [meta](#meta)
 
 ## Export
 
@@ -543,13 +620,17 @@ Use `mm_export({"format":"glb","name":"Model"})`. Name is an optional filename s
 
 **Replay** · `mm_query({"op":"recipe"})` returns up to 16,384 JSON characters. Larger or embedded payloads give a tuple count and export hint. Prefer download to inline:true. Replay the whole batch including atlas declarations in a fresh tab. It starts with clear. Keep refs, camera and preview settings separately.
 
+Related · [stats](#stats) · [library](#library) · [playback](#playback)
+
 ## Fallback
 
 On the hosted site use WebMCP in the browser tab. If WebMCP isn't available, call `await window.mm(input)` from a JS integration or use the CLI with the dev server. The static build works without the CLI. Build with `npm ci` and `npm run build`, serve dist/ over HTTPS or loopback HTTP. For development run `npm run dev` and open its URL in the integrated browser.
 
-- Offline use `./mm help mesh` for a topic, `./mm help --id edit get` for signatures or `./mm help commands` for the index. In JavaScript use `await window.mm("start")`, `await window.mm(["help","mesh"])` or `await window.mm(["help","commands","edit get"])`. For modeling, pass the commands array directly without the WebMCP wrapper.
+- Offline use `./mm help mesh`, `./mm help --search bend a tail` or `./mm help --commands edit get`. Use --id for bare signatures. In JavaScript use `await window.mm("start")` or pass the mm_help input via `await window.mm(["help",{"search":"bend a tail"}])`. For modeling, pass the commands array directly without the WebMCP wrapper.
 - Run `./mm status` in the repo. For permission errors allow the local socket. With multiple previews use `./mm tabs` then `./mm --tab ID status`. IDs belong to MiniMesh.
 - `./mm '[["sphere","body"],["frame"]]'` or stdin. `./mm list`, `./mm '["get","m","face",[0,4]]'`, `./mm refs`, `./mm undo`, `./mm redo`, `./mm reset`.
 - `./mm stats`, `./mm '["stats","Helmet",null,true]'`, `./mm '["stats",null,5]'`. JS accepts the same inputs. For a one-off optimized export use `await window.mm(["glb",{"triangles":20000}])`.
 - `./mm recipe > model.json`, `./mm < model.json`, `./mm gltf > model.gltf`, `./mm glb > model.glb`.
 - CLI bitmap paths resolve from the working directory.
+
+Related · [basics](#basics) · [recovery](#recovery)

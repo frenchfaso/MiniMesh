@@ -1,7 +1,14 @@
 import { stations } from '../animation/gym.js'
-import { animationGroups, playbackOps, playbackCommands, isMotion } from '../animation/schema.js'
+import {
+  animationGroups,
+  playbackOps,
+  playbackCommands,
+  isMotion,
+  record,
+} from '../animation/schema.js'
 import { catalog } from '../scene/nodes.js'
 import { terrainMaps } from '../terrain/schema.js'
+import { defaults, readDefaults, searchIndex } from './discovery.js'
 // Tuple signatures power both validation and compact, on-demand agent help.
 // Each trailing argument marked with ? is optional.
 export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
@@ -167,9 +174,12 @@ function relatedHelp(op) {
   if (op === 'proportional') return 'mm_exec ' + specs.get('edit').signature + ' (mesh)'
 }
 
-function operationHelp(id, sections) {
-  const ops = new Set(typeof id === 'string' ? id.split(/[\s,]+/).filter(Boolean) : [])
-  if (!ops.size || ops.size > 12) throw Error('Use 1–12 operation names, e.g. id:"mesh ex sub"')
+function operationHelp(id, sections, detailed = false) {
+  const names = typeof id === 'string' ? id.split(/[\s,]+/).filter(Boolean) : []
+  const ops = new Set(names.map((name) => (name === 'proportional' ? 'edit' : name)))
+  if (!ops.size || ops.size > 12)
+    throw Error('Use 1–12 names, e.g. mm_help({"commands":"mesh ex sub"})')
+  const noteFor = (value) => (detailed && value ? ' · ' + value : '')
   const rows = []
   for (const op of ops) {
     const spec = specs.get(op)
@@ -177,10 +187,14 @@ function operationHelp(id, sections) {
     const related = relatedHelp(op)
     if (!spec && !query && !related) {
       if (sections?.has(op)) {
-        rows.push('mm_query {"op":"help","topic":"' + op + '"}')
+        rows.push('mm_help {"topic":"' + op + '"}')
         continue
       }
-      throw Error('Unknown operation ' + op.slice(0, 60) + '. Use op start for the map')
+      throw Error(
+        'Unknown operation ' +
+          op.slice(0, 60) +
+          '. Try mm_help with search or op start for the map',
+      )
     }
     if (spec) {
       const note = spec.alone
@@ -190,9 +204,21 @@ function operationHelp(id, sections) {
           : op === 'source'
             ? ', replay only'
             : ''
-      rows.push(spec.tool + ' ' + spec.signature + ' (' + spec.guide + note + ')')
+      rows.push(
+        spec.tool +
+          ' ' +
+          spec.signature +
+          ' (' +
+          spec.guide +
+          note +
+          ')' +
+          noteFor(shapes.includes(op) ? defaults.shape : defaults[op]),
+      )
     }
-    if (query) rows.push('mm_query ' + query.signature + ' (' + query.topic + ')')
+    if (query)
+      rows.push(
+        'mm_query ' + query.signature + ' (' + query.topic + ')' + noteFor(readDefaults[op]),
+      )
     if (related) rows.push(related)
   }
   return [...new Set(rows)].join('\n')
@@ -208,7 +234,7 @@ const commandHelp = [
   'P = XYZ position, S = scale (scalar or XYZ), R = XYZ degrees. "." = last object in this batch.',
   'shape = ' + shapes.join(' | '),
   ...Array.from(index, ([key, entries]) => key + '\n' + [...entries].join('\n')),
-  'Put frame last in mm_exec. source is replay only. For a guide use mm_query with op help and topic.',
+  'Put frame last in mm_exec. source is replay only. Use mm_help with topic, commands or search.',
   'controller gym accepts true, false or a station (' +
     Object.keys(stations).join(', ') +
     '). See help controller.',
@@ -306,6 +332,35 @@ export function createHelp(guide) {
   )
   sections.set('commands', commandHelp)
   const topics = [...sections.keys()]
+  let search
+  function discover(input = {}) {
+    const keys = record(input) ? Object.keys(input) : null
+    if (
+      !keys ||
+      keys.length > 1 ||
+      (keys.length && !['topic', 'commands', 'search'].includes(keys[0]))
+    )
+      throw Error('Use mm_help({}) or one of topic, commands, search')
+    if (!keys.length) return read()
+    const key = keys[0],
+      text = input[key]
+    if (typeof text !== 'string' || !text.trim() || text.length > 160)
+      throw Error('Expected ' + key + ' as a non-empty string up to 160 characters')
+    const name = text.trim()
+    if (key === 'commands') return operationHelp(name, sections, true)
+    if (key === 'topic') {
+      if (!sections.has(name)) {
+        if (specs.has(name) || queries.has(name) || relatedHelp(name))
+          throw Error('Unknown topic. Use mm_help({"commands":"' + name + '"})')
+        throw Error('Unknown topic. Try mm_help with search or {} for the map')
+      }
+      return read(name)
+    }
+    if (specs.has(name) || queries.has(name) || relatedHelp(name))
+      return operationHelp(name, sections, true)
+    search ??= searchIndex(sections)
+    return search(name)
+  }
   function read(topic = 'start', id) {
     if (id !== undefined) {
       if (!['start', 'commands'].includes(topic))
@@ -342,7 +397,7 @@ export function createHelp(guide) {
     }
     return result
   }
-  return { topics, read, start }
+  return { topics, read, start, discover }
 }
 
 // Resolve a leading shorthand before flattening successive passes into a recipe.

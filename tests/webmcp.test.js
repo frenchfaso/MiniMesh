@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { tasks, defaults, readDefaults } from '../src/api/discovery.js'
 import { catalog } from '../src/scene/nodes.js'
 import { editProject } from '../src/scene/project.js'
 import { createHistory } from '../src/model/history.js'
@@ -24,7 +25,7 @@ test('gamepad diagnostics use the read-only dispatcher without a scene', async (
 
 test('help topics match the agent guide and return just the requested section', async () => {
   const { mm_query: q } = tools()
-  const topics = q.inputSchema.properties.topic.enum
+  const topics = tools().mm_help.inputSchema.properties.topic.enum
   const index = guide.split('## Start')[0]
   const targets = [...index.matchAll(/\]\(#(\w+)\)/g)].map((m) => m[1])
   assert.deepEqual(targets.sort(), topics.filter((t) => t !== 'commands').sort())
@@ -40,15 +41,15 @@ test('help topics match the agent guide and return just the requested section', 
 })
 
 test('modeling tools point to techniques and every suggested topic is reachable', async () => {
-  const { mm_exec, mm_query } = tools()
-  for (const t of [mm_exec, mm_query]) assert.match(t.description, /techniques/)
-  const index = await mm_query.execute({ op: 'help', topic: 'techniques' })
-  const map = await mm_query.execute({ op: 'help' })
-  for (const topic of mm_query.inputSchema.properties.topic.enum)
+  const { mm_exec, mm_help } = tools()
+  for (const t of [mm_exec, mm_help]) assert.match(t.description, /techniques/)
+  const index = await mm_help.execute({ topic: 'techniques' })
+  const map = await mm_help.execute({})
+  for (const topic of mm_help.inputSchema.properties.topic.enum)
     assert.match(map + '\n' + index, new RegExp('\\b' + topic + '\\b'))
   const topics = [...index.matchAll(/\| `(\w+)` \|$/gm)].map((m) => m[1])
   assert.ok(topics.includes('subdivision'))
-  for (const topic of topics) assert.ok(await mm_query.execute({ op: 'help', topic }))
+  for (const topic of topics) assert.ok(await mm_help.execute({ topic }))
 })
 
 for (const [topic, count] of Object.entries({
@@ -175,10 +176,17 @@ test('discovery via ModelContext, ToolManager or no browser integration', async 
       : { [api.split('.')[0]]: { modelContext: registry } }
     const result = await registerWebMCP((op) => ({ op }), guide, host)
     assert.equal(result.api, api)
-    assert.deepEqual(result.tools, ['mm_exec', 'mm_query', 'mm_view', 'mm_export'])
+    assert.deepEqual(result.tools, ['mm_exec', 'mm_query', 'mm_view', 'mm_export', 'mm_help'])
+    const discovery = registered.mm_help
+    const metadata = modern ? discovery.naturalLanguageProperties : discovery
+    assert.ok(
+      modern ? metadata.annotations.effectHint === 'none' : metadata.annotations.readOnlyHint,
+    )
+    const resultHelp = await discovery.execute({ commands: 'edit' })
+    assert.match(modern ? resultHelp.result : resultHelp.content[0].text, /radius=0/)
     const query = registered.mm_query
     const info = modern ? query.naturalLanguageProperties : query
-    assert.match(info.description, /topic/)
+    assert.match(info.description, /mm_help/)
     assert.equal(info.inputSchema.type, 'object')
     assert.ok(modern ? info.annotations.effectHint === 'none' : info.annotations.readOnlyHint)
     const status = await query.execute({ op: 'status' })
@@ -214,7 +222,7 @@ test('start reads a scene snapshot once and maps the command vocabulary to usabl
   assert.equal(start.guide, await q.execute({ op: 'help' }))
   assert.ok(start.guide.length < 1900)
   const map = start.guide.split('**First pass**')[0]
-  const topics = q.inputSchema.properties.topic.enum
+  const topics = tools().mm_help.inputSchema.properties.topic.enum
   const rows = map.match(/```text\n([\s\S]+?)\n```/)[1].split('\n')
   assert.ok(rows.length >= 20)
   for (const row of rows) {
@@ -280,7 +288,7 @@ test('a partially registered API rolls back before trying the next registry', as
   })
   assert.equal(result.api, 'navigator.modelContext')
   assert.deepEqual([...live.keys()], result.tools)
-  assert.equal(live.size, 4)
+  assert.equal(live.size, 5)
 })
 
 test('start keeps empty and very large inventories compact', () => {
@@ -473,7 +481,8 @@ test('focused help routes edits, previews and reads without fetching the manual'
   await assert.rejects(lookup('missing'), /Unknown operation.*start/)
   await assert.rejects(lookup('   '), /1–12/)
   assert.throws(() => mm_exec.execute({ commands: [['ground']] }), /mm_query ground points/)
-  const { op, topic } = q.inputSchema.properties
+  const { op } = q.inputSchema.properties
+  const { topic } = tools().mm_help.inputSchema.properties
   for (const name of op.enum) {
     const sig = (await lookup(name))
       .split('\n')
@@ -553,6 +562,14 @@ test('all signatures route to a registered tool and a reachable guide', async ()
     execFileSync(process.execPath, [cli, 'help', ...args], { encoding: 'utf8' }).trim()
   assert.equal(offline('--id', 'edit', 'get'), await lookup('edit get'))
   assert.equal(offline('mesh'), help.read('mesh'))
+  assert.equal(
+    offline('--commands', 'edit', 'get'),
+    await api.mm_help.execute({ commands: 'edit get' }),
+  )
+  assert.equal(
+    offline('--search', 'bend', 'a', 'tail'),
+    await api.mm_help.execute({ search: 'bend a tail' }),
+  )
 })
 
 test('required query fields and tool boundaries hold even without host validation', async () => {
@@ -580,4 +597,101 @@ test('required query fields and tool boundaries hold even without host validatio
   assert.throws(() => e.execute({ commands: [['clear']], dryRun: true }), /Unexpected dryRun/)
   assert.throws(() => x.execute({ format: 'glb', lod: 2 }), /Unexpected lod.*lods/)
   assert.throws(() => e.execute({ commands: [['heightmap', 'hill']] }), /add.*terrain_maps/)
+})
+
+test('mm_help reads the manual without touching the scene and all related topics resolve', async () => {
+  const { mm_help: h, mm_query: q } = tools()
+  assert.deepEqual(h.inputSchema.required, [])
+  const { topic, commands, search } = h.inputSchema.properties
+  assert.deepEqual(Object.keys(h.inputSchema.properties), ['topic', 'commands', 'search'])
+  assert.equal(commands.type, 'string')
+  assert.equal(search.type, 'string')
+  assert.equal(h.execute({}), await q.execute({ op: 'help' }))
+  for (const name of topic.enum) {
+    const body = h.execute({ topic: name })
+    assert.equal(body, await q.execute({ op: 'help', topic: name }))
+    const related = [...body.matchAll(/\[(\w+)\]\(#(\w+)\)/g)]
+    if (!['start', 'commands'].includes(name))
+      assert.ok(related.length > 0 && related.length <= 3, name)
+    for (const [, label, link] of related) {
+      assert.equal(label, link)
+      assert.notEqual(link, name)
+      assert.ok(topic.enum.includes(link), link)
+    }
+  }
+  assert.match(
+    h.execute({ commands: 'edit loft frame pose' }),
+    /radius=0[\s\S]*sides=12 sub=1[\s\S]*margin=1.28[\s\S]*mm_exec pose[\s\S]*mm_query pose/,
+  )
+  assert.equal(h.execute({ commands: 'mesh mesh, mesh' }), h.execute({ commands: 'mesh' }))
+  assert.equal(h.execute({ commands: 'heightmap splatmap' }).split('\n').length, 1)
+  assert.match(h.execute({ commands: 'thirdPerson' }), /mm_query.*nodes/)
+  assert.match(h.execute({ commands: 'terrain_maps' }), /mm_help.*topic.*terrain_maps/)
+  assert.match(h.execute({ commands: 'glb' }), /mm_export/)
+})
+
+test('mm_help ranks real agent goals with bounded follow-ups', () => {
+  const h = tools().mm_help.execute
+  for (const [topic, commands] of tasks) {
+    assert.ok(h({ topic }))
+    assert.ok(h({ commands }))
+  }
+  for (const name of Object.keys(defaults)) {
+    const commands = name === 'shape' ? 'sphere' : name
+    assert.ok(h({ commands }).includes(defaults[name]), name)
+  }
+  for (const commands of Object.keys(readDefaults))
+    assert.ok(h({ commands }).includes(readDefaults[commands]), commands)
+  const hits = h({ search: 'Bend a dinosaur tail!' })
+  assert.deepEqual(
+    hits.split('\n').map((l) => l.split(' ')[0]),
+    ['loft', 'edit', 'skin', 'ik'],
+  )
+  for (const [search, first] of [
+    ['smooth organic shape', 'sphere'],
+    ['sculpt a nose with proportional falloff', 'edit'],
+    ['import a grayscale terrain height map', 'heightmap'],
+    ['material height map', 'mat'],
+    ['reduce triangle count', 'asset'],
+    ['stop sliding feet', 'diagnostics'],
+    ['transfer animation between skeletons', 'retarget'],
+    ['upload an external model', 'files'],
+    ['first person controller', 'nodes'],
+    ['wireframe overlay', 'shade'],
+    ['export animated glb', 'glb'],
+    ['align reference sheet in orthographic views', 'ref'],
+  ]) {
+    const result = h({ search })
+    assert.equal(result.split(' ')[0], first, search + ' → ' + result)
+    assert.ok(result.length < 400 && result.split('\n').length <= 4)
+    for (const line of result.split('\n')) {
+      const [, commands, topic] = line.match(/^(.+?) — .+ \((\w+)\)$/)
+      assert.ok(h({ commands }))
+      assert.ok(h({ topic }))
+    }
+  }
+  assert.match(h({ search: 'ex' }), /mm_exec ex/)
+  assert.match(h({ search: 'luminance' }), /textures/)
+  assert.match(h({ search: 'zzzzz' }), /No match.*techniques/)
+  assert.equal(h({ search: 'bend bend a dinosaur TAIL!' }), hits)
+})
+
+test('mm_help rejects ambiguous and malformed requests with actionable hints', () => {
+  const h = tools().mm_help.execute
+  for (const bad of [
+    { topic: 'mesh', commands: 'edit' },
+    { topic: 'mesh', search: 'tail' },
+    { commands: 'edit', search: 'tail' },
+  ])
+    assert.throws(() => h(bad), /one of topic, commands, search/)
+  for (const search of [true, [], {}, '', ' ', 'a'.repeat(161)])
+    assert.throws(() => h({ search }), /search.*string/)
+  for (const input of [{ id: 'edit' }, null, [], 'hello'])
+    assert.throws(() => h(input), /one of topic, commands, search/)
+  assert.throws(() => h({ commands: 'no_such_operation' }), /Unknown operation.*search/)
+  assert.throws(
+    () => h({ commands: 'mesh loft ex edit bev sub copy del frame pan zoom camera play' }),
+    /1–12/,
+  )
+  assert.throws(() => h({ topic: 'foo' }), /Unknown topic/)
 })

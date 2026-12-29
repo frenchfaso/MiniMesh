@@ -13,11 +13,12 @@ if (args[0] === '--tab') {
 if (['help', '--help', '-h'].includes(args[0])) {
   const guide = createHelp(readFileSync(new URL('docs/minimesh.md', import.meta.url), 'utf8'))
   try {
-    console.log(
-      args[1] === '--id'
-        ? guide.read('commands', args.slice(2).join(' '))
-        : guide.read(args[1] ?? 'fallback'),
-    )
+    const option = args[1]
+    const names = args.slice(2).join(' ')
+    if (option === '--id') console.log(guide.read('commands', names))
+    else if (option === '--commands' || option === '--search')
+      console.log(guide.discover({ [option.slice(2)]: names }))
+    else console.log(guide.read(option ?? 'fallback'))
     if (!args[1]) console.log('\n./mm help TOPIC — ' + guide.topics.join(', '))
     process.exit(0)
   } catch (error) {

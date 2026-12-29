@@ -21,6 +21,7 @@ function tool(name, description, properties, required, execute) {
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     execute(input) {
       // Some registries forward unchecked JSON. Fail before any side effects.
+      if (name === 'mm_help') return execute(input)
       if (name !== 'mm_query') {
         for (const [key, value] of Object.entries(input ?? {})) {
           if (!Object.hasOwn(properties, key))
@@ -202,7 +203,7 @@ export function toolsFor(run, guide, save = download, painted) {
   return [
     tool(
       'mm_exec',
-      'Apply one atomic edit batch. Bare shapes fuse, mesh keeps parts separate. Run save/open/import/undo/redo alone. See help topic techniques. Screenshot after completion.',
+      'Apply one atomic edit batch. Bare shapes fuse, mesh keeps parts separate. Run save/open/import/undo/redo alone. See mm_help topic techniques. Screenshot after completion.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
@@ -219,7 +220,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_query',
-      'Read this tab. Begin with {"op":"start"} for state + map. {"op":"help","topic":"techniques"} for workflows, {"op":"help","id":"mesh bev stats"} for signatures. Batch 1–8 reads via op batch + queries.',
+      'Read this tab. Begin with {"op":"start"} for state + map, or status for state alone. Batch 1–8 reads via op batch + queries. Use mm_help for documentation.',
       {
         queries: {
           type: 'array',
@@ -247,7 +248,7 @@ export function toolsFor(run, guide, save = download, painted) {
         floor: { type: 'number' },
         threshold: { type: 'number', minimum: 0 },
         samples: { type: 'integer', minimum: 2, maximum: 600 },
-        topic: choices(...help.topics),
+        topic: { type: 'string', description: 'Optional guide for start or help. See mm_help.' },
         id: {
           type: 'string',
           minLength: 1,
@@ -286,7 +287,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_view',
-      'Preview in order. Use play for a clip, controller for Play Mode, files to stage local assets (help library). Earlier steps may persist on failure.',
+      'Preview in order. Use play for a clip, controller for Play Mode, files to stage local assets (mm_help topic library). Earlier steps may persist on failure.',
       {
         commands: tupleList(
           '[["controller"]] for Play Mode or [["shade","all","clay"],["overlay","all",true]].',
@@ -304,7 +305,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_export',
-      'Download GLB/glTF, recipe or minimesh project. Inherit asset settings or override once with triangles, textures or explicit lods. See help export. Verify download.',
+      'Download GLB/glTF, recipe or minimesh project. Inherit asset settings or override once with triangles, textures or explicit lods. See mm_help topic export. Verify download.',
       {
         async: background,
         compact: {
@@ -335,6 +336,27 @@ export function toolsFor(run, guide, save = download, painted) {
       ['format'],
       (input) => tasks.submit(input.async, 'exporting', () => exportFile(run, save, input)),
     ),
+    tool(
+      'mm_help',
+      'Discover MiniMesh without reading the scene. {} for the map, or pass one field. Use topic techniques for workflows. Results link to topics in parentheses.',
+      {
+        topic: choices(...help.topics),
+        commands: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 160,
+          description: 'Signatures and defaults for 1–12 names, e.g. "mesh bev stats".',
+        },
+        search: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 160,
+          description: 'English goal, e.g. "bend a dinosaur tail". Up to four matches.',
+        },
+      },
+      [],
+      help.discover,
+    ),
   ]
 }
 
@@ -351,7 +373,7 @@ export async function registerWebMCP(run, guide, host = window, painted) {
       if (!registry?.registerTool) continue
       const modern = api === 'toolManager'
       for (const { execute, name, description, inputSchema } of tools) {
-        const readOnly = name === 'mm_query'
+        const readOnly = name === 'mm_query' || name === 'mm_help'
         const definition = modern
           ? {
               name,

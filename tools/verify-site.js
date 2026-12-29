@@ -45,6 +45,7 @@ assert.ok(
   'Expected lazy gamepad catalog',
 )
 const code = scripts.map((name) => read('assets/' + name)).join('\n')
-for (const tool of ['mm_query', 'mm_exec', 'mm_view', 'mm_export']) assert.ok(code.includes(tool))
+for (const tool of ['mm_help', 'mm_query', 'mm_exec', 'mm_view', 'mm_export'])
+  assert.ok(code.includes(tool))
 assert.doesNotMatch(code, /mm:command|mm:ready|\.minimesh\.sock/)
 console.log('Verified relative assets, WebMCP tools, agent guide and license files.')

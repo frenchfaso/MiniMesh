@@ -88,7 +88,7 @@ Use a **recipe** to keep the construction sequence as JSON. A recipe starts with
 
 - `npm test` runs geometry, animation, export round-trip, command, documentation and WebMCP tests.
 - `npm run build` creates a static app in `dist/`. Serve it over HTTPS or loopback HTTP. Only the Vite development server provides the local CLI bridge.
-- `./mm help` lists [guide topics](minimesh.md). Use `./mm help --id edit get` for the same signatures as WebMCP. Help works offline. Other CLI commands use a local Unix socket.
+- `./mm help` lists [guide topics](minimesh.md). Try `./mm help --search bend a tail` and `./mm help --commands edit get` for the same results as mm_help. Help works offline. Other CLI commands use a local Unix socket.
 - Keep generated assets and personal recipes in `outputs/` or `work/`. Both directories are ignored by Git.
 
 ## Layout
@@ -106,7 +106,7 @@ Use a **recipe** to keep the construction sequence as JSON. A recipe starts with
 
 Every push to `main` runs the tests and verifies the production build. GitHub Actions deploys only `dist/` to [GitHub Pages](https://frenchfaso.github.io/MiniMesh/). Pull requests run the same checks without publishing.
 
-To verify a deployment, open a fresh tab, discover WebMCP tools and call `mm_query` with `{"op":"start"}`. The [hosted agent guide](https://frenchfaso.github.io/MiniMesh/minimesh.md) should match `docs/minimesh.md`.
+To verify a deployment, open a fresh tab, discover WebMCP tools and call `mm_query` with `{"op":"start"}`. Try `mm_help({"search":"bend a dinosaur tail"})` and follow a topic. The [hosted agent guide](https://frenchfaso.github.io/MiniMesh/minimesh.md) should match `docs/minimesh.md`.
 
 ## Game assets
 

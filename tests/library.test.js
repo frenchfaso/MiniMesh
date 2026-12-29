@@ -177,7 +177,7 @@ test('agent tools expose transfer, typed search and portable export without a fi
     guide,
     (_, data) => (file = data),
   )
-  assert.equal(tools.length, 4)
+  assert.ok(tools.some((t) => t.name === 'mm_help'))
   const { mm_view, mm_query, mm_exec, mm_export } = Object.fromEntries(
     tools.map((t) => [t.name, t]),
   )

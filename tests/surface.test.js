@@ -86,7 +86,7 @@ test('surface commands preserve earlier states and do not echo embedded bitmaps'
   ])
     assert.throws(() => apply(a.items, [bad], a.palette), /#1/)
 })
-test('image, diagnostic light and baking are exposed via the four original WebMCP tools', async () => {
+test('image, diagnostic light and baking are exposed via WebMCP', async () => {
   const calls = []
   const tools = toolsFor(
     (msg) => {
@@ -96,7 +96,7 @@ test('image, diagnostic light and baking are exposed via the four original WebMC
     '## Start\nTools',
     () => {},
   )
-  assert.equal(tools.length, 4)
+  assert.ok(tools.some((t) => t.name === 'mm_help'))
   const [exec, query, view, download] = tools
   await query.execute({ op: 'images' })
   await view.execute({ commands: [['image', 'plate', './plate.png']] })

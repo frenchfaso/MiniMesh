@@ -1,0 +1,172 @@
+// Short task descriptions and synonyms are indexed locally on the first search.
+// Each row links to a guide and uses real operation names for follow-up lookups.
+// prettier-ignore
+export const tasks = [
+  ['mesh', 'loft', 'Build a curved, tapered mesh from rings', 'bend dinosaur tail tube pipe hose spine sweep path'],
+  ['mesh', 'edit', 'Reshape a connected region with a radius', 'bend tail proportional brush soft selection move vertices edges faces points falloff sculpt'],
+  ['deformation', 'skin weights', 'Bind flexible geometry to bones', 'bend tail rig joints influence paint weights'],
+  ['ik', 'ik pole', 'Pose a joint chain against a target', 'bend tail reach hand plant feet inverse kinematics'],
+  ['mesh', 'mesh ex', 'Extrude a polygon face or region', 'extend extrusion cap box cylinder prism geometry'],
+  ['subdivision', 'sub', 'Smooth a control cage with subdivision', 'organic curves subsurf catmull clark facets'],
+  ['hard_surface', 'bev', 'Round sharp edges with a bevel', 'chamfer corners casing helmet robot hard surface'],
+  ['meta', 'sphere blend', 'Fuse organic shapes or cut recesses', 'smooth merge union subtract holes metaballs metameshes soft blobs'],
+  ['meta', 'res freeze', 'Set field resolution or convert to an editable mesh', 'density detail polygons triangles metaballs'],
+  ['profiles', 'loft ex', 'Shape a bottle, boot or tapered limb', 'section profile rings shin'],
+  ['transform', 'move rotate scale set', 'Position and resize parts', 'translate transform units absolute relative'],
+  ['transform', 'copy mirror array', 'Repeat or reflect a part', 'duplicate symmetric symmetry copies pattern'],
+  ['basics', 'list get', 'Find part IDs and inspect cage rows', 'select vertices edges faces indices coordinates topology'],
+  ['stats', 'stats', 'Measure triangles, vertices and bounds', 'count dimensions size bounding box budget'],
+  ['character', 'ref loft', 'Match an organic character to a sheet', 'creature animal silhouette anatomy reference'],
+  ['robot', 'mesh mirror', 'Make articulated shells in a T-pose', 'robot mechanical symmetry'],
+  ['refs', 'ref fitrefs', 'Align reference images in orthographic views', 'trace bitmap sheet calibration blueprint opacity'],
+  ['view', 'view camera frame', 'Frame the model and set the camera', 'orbit rotate perspective quad orthographic layout reset zoom pan'],
+  ['view', 'light', 'Inspect reflections under studio lighting', 'hdr lights relight rotate environment shadows'],
+  ['view', 'shade overlay', 'Inspect edges or material channels', 'wireframe xray clay grid uv normals'],
+  ['materials', 'mat paint', 'Apply a named surface finish', 'metal glass glow glowing emissive color opacity transparent'],
+  ['materials', 'layer', 'Add wear or dirt with a mask', 'rust cavity scratches edges grime'],
+  ['pbr', 'pbr check', 'Set and check aligned PBR channels', 'normal roughness metalness albedo maps reflections'],
+  ['map_generation', 'atlas', 'Plan and generate aligned texture sheets', 'prompt images normal roughness metalness maps'],
+  ['textures', 'mat', 'Generate surface normals from a height map', 'bump texture material relief detail'],
+  ['textures', 'project atlas', 'Project a decal or atlas cell', 'sticker label logo badge wrap texture'],
+  ['textures', 'uv map', 'Unwrap or tile a texture', 'coordinates mapping triplanar repeat seam stretching'],
+  ['animation', 'clip keys pivot', 'Animate a part with keyframes', 'rotate hinge wave timing loop'],
+  ['rig', 'autorig bone parent', 'Rig rigid or skinned characters', 'connect robot skeleton bones joints hierarchy'],
+  ['poses', 'pose poses flip', 'Store and mirror poses', 'stance keyframes'],
+  ['constraints', 'pin attach lookat', 'Constrain one object to another', 'lock target follow aim copy rotation prop'],
+  ['deformation', 'morph', 'Animate vertex offsets', 'expressions face smile blink blendshape shape keys'],
+  ['motion', 'walk sine path', 'Generate procedural motion', 'walking stride idle bounce cycle spin animation'],
+  ['retarget', 'retarget', 'Reuse a clip on another rig', 'transfer animation skeleton'],
+  ['diagnostics', 'diagnostics fix', 'Detect and fix foot sliding or loop errors', 'feet skating slipping contacts penetration'],
+  ['playback', 'play seek sheet', 'Preview a clip or motion sheet', 'animation samples frames scrub pause timeline'],
+  ['scenes', 'scene instance tree', 'Compose a level from reusable models', 'prefab scene graph hierarchy'],
+  ['nodes', 'nodes add components', 'Configure components and controller presets', 'defaults parameters first person third person fly car camera'],
+  ['controller', 'controller gamepads', 'Playtest movement in the gym', 'joystick controller gamepad input jump stairs traversal'],
+  ['terrain', 'add stamp', 'Sculpt and paint terrain', 'landscape mountain smooth paths roads hills slopes'],
+  ['terrain_maps', 'heightmap splatmap', 'Use elevation and surface masks', 'terrain landscape height map png import rgb zones image grayscale elevation'],
+  ['terrain', 'scatter', 'Distribute vegetation on terrain', 'trees rocks grass forest foliage'],
+  ['terrain', 'ground ray route', 'Check heights, collisions and reachable paths', 'walkable navigation raycast obstacles'],
+  ['library', 'files import', 'Stage local files and import assets', 'load upload external images textures models glb obj fbx'],
+  ['library', 'assets save open', 'Find, store or reopen local projects', 'library reuse persist search browser'],
+  ['export', 'asset lod', 'Optimize triangle budgets and preview levels', 'reduce count simplify decimate lods game low poly meshoptimizer'],
+  ['export', 'glb gltf', 'Export an animated game model', 'download bake texture atlas animation'],
+  ['export', 'minimesh recipe', 'Save an editable project or portable archive', 'backup transfer download json export'],
+  ['recovery', 'undo redo', 'Recover a previous edit', 'revert rollback history timeout error failed'],
+  ['fallback', 'status', 'Connect through JS or the local CLI', 'offline javascript socket missing tools'],
+]
+
+// Compact reminders alongside signatures. Full options and limits stay in the guide.
+export const defaults = {
+  shape: 'P=R=0 S=1 blend=0.4 sign=+ group=main',
+  blend: 'sign unchanged',
+  freeze: 'newId=group',
+  mesh: 'P=R=0 S=1 sub=0',
+  loft: 'sides=12 sub=1, from inherits boundary and sub',
+  edit: 'move=rotate=0 scale=1 radius=0',
+  bev: 'all edges',
+  set: 'null keeps value',
+  copy: 'offset=0',
+  mirror: 'axis=x',
+  array: 'rotationStep=0',
+  mat: 'new color material roughness=0.5 metalness=0',
+  pbr: 'normal off, roughness=0.5 metalness=0',
+  uv: 'repeat=1 offset=0 degrees=0',
+  map: 'keep UVs',
+  layer: 'full surface',
+  project: 'center, longest dimension',
+  atlas: 'whole image',
+  save: 'project, replace=false',
+  open: 'replace project',
+  import: 'replace=false',
+  add: 'query nodes by type for defaults',
+  node: 'root P=0',
+  instance: 'P=0 root',
+  remove: 'node subtree',
+  clip: 'select existing or create with seconds, repeat=once',
+  keys: 'linear',
+  poses: 'smooth',
+  autorig: 'all surfaces, robot rigid, others skin, chain count=5',
+  follow: 'offset=0',
+  attach: 'offset=0',
+  grab: 'offset=0',
+  sine: 'phase=0',
+  walk: 'cycles=1',
+  path: 'closed=false',
+  skin: 'sharpness=4',
+  copyrot: 'factor=1',
+  retarget: 'scale=1',
+  bake: 'tolerance=0.00001',
+  play: 'speed=1',
+  sheet: 'count=8 perspective',
+  controller: 'start Play Mode',
+  light: 'yaw=0',
+  view: 'fit=false',
+  guides: 'grid=true axes=grid',
+  camera: 'target=0 fov=42',
+  frame: 'margin=1.28',
+  ref: 'height=6 opacity=0.5',
+  fitrefs: 'margin=1.1',
+  shade: 'opacity=1, xray=0.32',
+  undo: 'steps=1',
+  redo: 'steps=1',
+}
+export const readDefaults = {
+  start: 'topic=start',
+  help: 'topic=start',
+  get: 'summary, inline=false',
+  stats: 'scene rest=false',
+  materials: 'list',
+  animation: 'all clips',
+  rig: 'whole rig',
+  pose: 'all controls, live or clip time=0',
+  diagnostics: 'floor=0 threshold=0.025 samples=60',
+  nodes: 'catalog',
+  tree: 'whole scene',
+  terrain: 'summary',
+  assets: 'all kinds offset=0',
+  recipe: 'inline=false',
+}
+
+const skip = new Set(
+  'a an the i my how do can to on of in by use with for from and or is it make create want need'.split(
+    ' ',
+  ),
+)
+function words(text) {
+  return new Set(
+    (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+      .filter((w) => !skip.has(w))
+      .map((w) => (w === 'vertices' ? 'vertex' : w.replace(/([^s])s$/, '$1'))),
+  )
+}
+
+export function searchIndex(sections) {
+  const entries = tasks
+    .filter(([topic]) => sections.has(topic))
+    .map(([topic, commands, description, tags]) => ({
+      terms: words([topic, commands, description, tags].join(' ')),
+      line: commands + ' — ' + description + ' (' + topic + ')',
+    }))
+  // Less common vocabulary can still be found in the actual reference.
+  const guides = [...sections].map(([topic, text]) => [topic, words(text.split('Related ·')[0])])
+  return (text) => {
+    const terms = [...words(text)]
+    const score = (set) => terms.filter((word) => set.has(word)).length
+    const hits = entries
+      .map(({ terms, line }) => ({ line, score: score(terms) }))
+      .filter((hit) => hit.score)
+      .sort((a, b) => b.score - a.score)
+    // A single generic word should not crowd out a closer multi-word match.
+    if (hits.length)
+      return hits
+        .filter((hit) => hit.score >= hits[0].score * 0.6)
+        .slice(0, 4)
+        .map((hit) => hit.line)
+        .join('\n')
+    const topics = guides
+      .filter(([, set]) => terms.length && terms.every((word) => set.has(word)))
+      .slice(0, 4)
+    return topics.length
+      ? 'Topics: ' + topics.map(([topic]) => topic).join(', ')
+      : 'No match. Try shorter English keywords or mm_help({"topic":"techniques"}).'
+  }
+}

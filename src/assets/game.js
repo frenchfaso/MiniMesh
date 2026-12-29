@@ -4,7 +4,7 @@ import { encodeGame } from '../runtime/package.js'
 // Keep all authored data out of HTML and the host's JS execution context.
 const page = (scripted) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MiniMesh Game</title>
+<title>SlopStudio Game</title>
 <style>
 body{margin:0;background:#191a21;color:white;font:16px system-ui}
 canvas,main{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
@@ -13,7 +13,7 @@ button{color:inherit;background:#393453;border:1px solid #867caa;border-radius:1
 </style>
 <canvas></canvas><main><button>Play</button><p></p></main>
 <script type="module">
-import {play} from './minimesh-player.js'
+import {play} from './slopstudio-player.js'
 // Use 'trusted' only for reviewed game code on a dedicated origin.
 const mode='${scripted ? 'sandbox' : 'native'}'
 const menu=document.querySelector('main')
@@ -27,8 +27,8 @@ document.querySelector('button').onclick=()=>{
 </script></html>`
 
 export const gameFiles = [
-  'minimesh-runtime.js',
-  'minimesh-player.js',
+  'slopstudio-runtime.js',
+  'slopstudio-player.js',
   'LICENSE.txt',
   'THREE-LICENSE.txt',
   'FFLATE-LICENSE.txt',

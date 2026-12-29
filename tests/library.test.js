@@ -16,7 +16,7 @@ import { pack, unpack, importedRecipe } from '../src/assets/package.js'
 import { externalModel, editable, localDependency } from '../src/assets/external.js'
 import { snapshot } from '../src/scene/snapshot.js'
 
-const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
 const edit = (commands, state = createHistory(() => 0).state) =>
   editProject(
     state,
@@ -189,8 +189,8 @@ test('agent tools expose transfer, typed search and portable export', async () =
     40,
   ])
   assert.throws(() => mm_exec.execute({ commands: [['import'], ['clear']] }), /alone/)
-  const result = await mm_export.execute({ format: 'minimesh' })
-  assert.equal(result.downloadRequested, 'MiniMesh.minimesh')
+  const result = await mm_export.execute({ format: 'slopstudio' })
+  assert.equal(result.downloadRequested, 'SlopStudio.slopstudio')
   assert.deepEqual(await unpack(file), [['mesh', 'm', 'box']])
 })
 test('the gallery has search and previews only', () => {

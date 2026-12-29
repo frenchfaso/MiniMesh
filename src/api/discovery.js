@@ -56,7 +56,7 @@ export const tasks = [
   ['library', 'files import', 'Stage local files and import assets', 'load upload external images textures models glb obj fbx'],
   ['library', 'assets save open', 'Find, store or reopen local projects', 'library reuse persist search browser'],
   ['export', 'game', 'Ship a playable game ZIP', 'standalone runtime site deploy hosting publish browser web build'],
-  ['export', 'minimesh recipe', 'Export an editable level or portable project', 'backup transfer download json archive world scene'],
+  ['export', 'slopstudio recipe', 'Export an editable level or portable project', 'backup transfer download json archive world scene'],
   ['export', 'glb gltf', 'Export an animated game model', 'download bake baking texture atlas animation'],
   ['export', 'asset lod', 'Optimize triangle budgets and preview levels', 'reduce count simplify decimate lods game low poly meshoptimizer'],
   ['recovery', 'undo redo', 'Recover a previous edit', 'revert rollback history timeout error failed'],

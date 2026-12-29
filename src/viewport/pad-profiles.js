@@ -3,7 +3,7 @@ import { channels, groups } from './pad-data.js'
 const profiles = new Map()
 for (const [ids, ...rules] of groups) for (const id of ids.split(' ')) profiles.set(id, rules)
 
-// MiniMesh uses the first ten standard buttons, D-pad and four axes.
+// SlopStudio uses the first ten standard buttons, D-pad and four axes.
 const slots = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15]
 const pressed = { pressed: true, value: 1 }
 const released = { pressed: false, value: 0 }
@@ -58,7 +58,7 @@ export function resolveProfile(pad, ua) {
     .toLowerCase()
   const os = platform(ua)
   if (chrome && id === '2dc85112' && pad.buttons.length === 20 && pad.axes.length === 10) {
-    // Raw Bluetooth report measured in MiniMesh on macOS, including ZL/ZR as buttons.
+    // Raw Bluetooth report measured in SlopStudio on macOS, including ZL/ZR as buttons.
     const read = compile('b1 b0 b4 b3 b6 b7 b8 b9 b10 b11 h0.1 h0.4 h0.8 h0.2 a0 a1 a2 a5', pad)
     const labels = {
       a: 'B',

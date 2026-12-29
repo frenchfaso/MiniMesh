@@ -36,10 +36,10 @@ export function prepareSandbox() {
   })
 }
 
-const runtimeURL = './minimesh-runtime.js'
+const runtimeURL = './slopstudio-runtime.js'
 async function load() {
   const response = await fetch(runtimeURL, { cache: 'no-cache' })
-  if (!response.ok) throw Error('Cannot load MiniMesh Runtime')
+  if (!response.ok) throw Error('Cannot load SlopStudio Runtime')
   return response.text()
 }
 
@@ -226,7 +226,7 @@ export function launchGame(
       }
       if (restricted) frame.postMessage({ code }, '*', [control.port2, port2])
       else {
-        worker = new Worker(runtimeURL, { name: 'MiniMesh Runtime' })
+        worker = new Worker(runtimeURL, { name: 'SlopStudio Runtime' })
         worker.onerror = (event) => error(event.message || 'Runtime worker failed')
         worker.postMessage(null, [port2])
       }

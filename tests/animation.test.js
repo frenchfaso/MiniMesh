@@ -13,7 +13,7 @@ import { diagnose, inspectMotion } from '../src/animation/inspect.js'
 import { position } from '../src/animation/rig.js'
 import { toolsFor } from '../src/api/webmcp.js'
 
-const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
 function box(x = 0, y = 0, z = 0) {
   const mesh = new Mesh(new BoxGeometry())
   mesh.position.set(x, y, z)

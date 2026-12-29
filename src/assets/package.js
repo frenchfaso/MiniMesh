@@ -7,7 +7,7 @@ import { cellPath } from '../surface/sheets.js'
 import { editProject } from '../scene/project.js'
 
 const limit = 192 * 1024 * 1024
-// A .minimesh file is a gzip-compressed, versioned JSON project. Source
+// A .slopstudio file is a gzip-compressed, versioned JSON project. Source
 // models and texture bytes are embedded so library IDs never need a server.
 export async function pack(commands) {
   const paths = new Map()
@@ -37,7 +37,7 @@ export async function pack(commands) {
     )
   }
   for (const row of commands) texturePaths(row, (path) => paths.get(path) ?? path)
-  const json = JSON.stringify({ minimesh: 1, commands })
+  const json = JSON.stringify({ slopstudio: 1, commands })
   const raw = new Blob([json])
   check(raw.size <= limit, 'Project exceeds 192 MiB unpacked')
   const result = await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob()
@@ -60,7 +60,7 @@ export async function unpack(file) {
     await reader.cancel()
   }
   const manifest = JSON.parse(await new Blob(chunks).text())
-  check(manifest?.minimesh === 1, 'Unsupported MiniMesh version')
+  check((manifest?.slopstudio ?? manifest?.minimesh) === 1, 'Unsupported SlopStudio version')
   return manifest.commands
 }
 export function importedRecipe(commands, name) {

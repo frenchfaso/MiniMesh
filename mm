@@ -11,7 +11,7 @@ if (args[0] === '--tab') {
   tab = args.shift()
 }
 if (['help', '--help', '-h'].includes(args[0])) {
-  const guide = createHelp(readFileSync(new URL('docs/minimesh.md', import.meta.url), 'utf8'))
+  const guide = createHelp(readFileSync(new URL('docs/slopstudio.md', import.meta.url), 'utf8'))
   try {
     const option = args[1]
     const names = args.slice(2).join(' ')
@@ -81,13 +81,13 @@ try {
   console.error(e.message)
   process.exit(1)
 }
-const s = connect(fileURLToPath(new URL('.minimesh.sock', import.meta.url)))
+const s = connect(fileURLToPath(new URL('.slopstudio.sock', import.meta.url)))
 s.setEncoding('utf8')
 s.on('error', (e) => {
   console.error(
     e.code,
     ['EPERM', 'EACCES'].includes(e.code)
-      ? 'Allow ./mm to connect to the local MiniMesh socket'
+      ? 'Allow ./mm to connect to the local SlopStudio socket'
       : 'Start npm run dev first',
   )
   process.exitCode = 1

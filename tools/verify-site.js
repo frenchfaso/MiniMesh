@@ -7,6 +7,9 @@ import { gameFiles } from '../src/assets/game.js'
 const root = new URL('../dist/', import.meta.url)
 const read = (file) => readFileSync(new URL(file, root), 'utf8')
 const page = read('index.html')
+assert.ok(page.includes('<title>SlopStudio</title>'))
+assert.ok(page.includes('href="./slopstudio.md"'))
+assert.doesNotMatch(page, /minimesh/i)
 for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
   if (path.startsWith('data:')) continue
   assert.ok(path.startsWith('./') && !path.includes('..'), 'Expected a relative asset: ' + path)
@@ -20,14 +23,14 @@ for (const file of [
   'XATLAS-NOTICE.txt',
   'BVH-LICENSE.txt',
   'MESHOPTIMIZER-LICENSE.txt',
-  'minimesh.md',
+  'slopstudio.md',
 ])
   assert.ok(read(file).length)
 assert.equal(
-  read('minimesh.md'),
-  readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8'),
+  read('slopstudio.md'),
+  readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8'),
 )
-const player = await import(new URL('minimesh-player.js', root))
+const player = await import(new URL('slopstudio-player.js', root))
 for (const api of ['play', 'launchGame']) assert.equal(typeof player[api], 'function', api)
 for (const file of gameFiles.filter((name) => name.endsWith('.js'))) {
   const code = read(file)
@@ -52,7 +55,7 @@ assert.ok(
 const code = scripts.map((name) => read('assets/' + name)).join('\n')
 for (const tool of ['mm_help', 'mm_query', 'mm_exec', 'mm_view', 'mm_export'])
   assert.ok(code.includes(tool))
-assert.doesNotMatch(code, /mm:command|mm:ready|\.minimesh\.sock/)
+assert.doesNotMatch(code, /mm:command|mm:ready|\.slopstudio\.sock/)
 console.log(
   'Verified standalone runtime, relative assets, WebMCP tools, agent guide and license files.',
 )

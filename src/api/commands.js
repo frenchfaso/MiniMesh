@@ -12,7 +12,7 @@ import { defaults, readDefaults, searchIndex } from './discovery.js'
 // Tuple signatures power both validation and compact, on-demand agent help.
 // Each trailing argument marked with ? is optional.
 export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
-export const formats = ['glb', 'gltf', 'recipe', 'minimesh', 'game']
+export const formats = ['glb', 'gltf', 'recipe', 'slopstudio', 'game']
 const groups = {
   meta: [
     'shape id P? S? blend? sign? R? group?',

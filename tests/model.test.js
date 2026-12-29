@@ -92,7 +92,7 @@ test('negative sphere removes center', () => {
   assert.ok(Math.abs(Math.max(...radii) - 1) < 0.01)
 })
 for (const [i, match] of [
-  ...readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+  ...readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
     .split('## Examples')[1]
     .matchAll(/^```json\n(.*)\n```/gm),
 ].entries()) {

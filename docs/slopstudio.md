@@ -1,6 +1,6 @@
-# MiniMesh · agent quick reference
+# SlopStudio · agent quick reference
 
-Open [MiniMesh](https://frenchfaso.github.io/MiniMesh/) in the integrated browser. Discover WebMCP tools in the target tab. Read [Start](#start) once, then fetch only what you need.
+Open [SlopStudio](https://frenchfaso.github.io/SlopStudio/) in the integrated browser. Discover WebMCP tools in the target tab. Read [Start](#start) once, then fetch only what you need.
 
 | Task | Guides |
 | --- | --- |
@@ -63,7 +63,7 @@ terrain stamp scatter | terrain ground ray route
 terrain_maps heightmap splatmap
 projects useProject | projects
 library save open import source(replay) mm_view files | assets
-export asset mm_export(glb gltf recipe minimesh game) | recipe
+export asset mm_export(glb gltf recipe slopstudio game) | recipe
 recovery undo redo async
 fallback JS CLI
 ```
@@ -132,7 +132,7 @@ Request a download only when needed. Verify the file. Use mm_exec save for local
 - Animated model · `mm_export({"format":"glb","name":"Gate"})` includes clips. Use gltf for JSON.
 - Game model with requested limits · `mm_export({"format":"glb","triangles":20000,"textures":1024,"lods":3})`. Omit unrequested overrides.
 - Playable website · `mm_export({"format":"game","name":"Park"})` downloads a ZIP. Test default Play first. Unzip and serve over HTTP(S).
-- Portable level and dependencies · `mm_export({"format":"minimesh","name":"Park"})` freezes linked versions.
+- Portable level and dependencies · `mm_export({"format":"slopstudio","name":"Park"})` freezes linked versions.
 - Editable construction steps · `mm_export({"format":"recipe"})`. Replay in a fresh tab.
 
 Related · [export](#export) · [library](#library) · [projects](#projects)
@@ -146,7 +146,7 @@ Follow topic names with mm_help. Fetch just the next step. For call examples use
 | Animated prop | `mm_exec` gate → `mm_view` sheet → `mm_query` batch → `mm_export` GLB | Check the hinge and clip name |
 | Character from a drawing | `refs` → `robot` or `character` → `rig` → `motion` | Compare front and side, then `sheet` and `diagnostics` |
 | Textured game prop | `map_generation` → `library` → `pbr` → `export` | Query `check`, inspect normal and roughness, compare requested LODs |
-| Playable outdoor level | `terrain_maps` if needed → `terrain` → `nodes` → `controller` | Check `ground` and `route`. Play, check `playback`, stop. Export `minimesh` to edit or `game` to ship |
+| Playable outdoor level | `terrain_maps` if needed → `terrain` → `nodes` → `controller` | Check `ground` and `route`. Play, check `playback`, stop. Export `slopstudio` to edit or `game` to ship |
 | Parallel chats | `multi_agent` → `team_example` → `projects` | Compare asset rev and `tree.links` after a save |
 | Recover a bad pass | `recovery` | Read `status` before undo or retry |
 
@@ -392,7 +392,7 @@ For landscape elevation and material masks, see `terrain_maps`.
 
 Plan cells before generating. Start from the character sheet for palette, marking placement and scale. Separate repeatable surfaces (paint), local markings (project) and fine relief (layer). A 2×2 kit might hold skin, scales, eye markings and a crest. Keep repeatable edges seamless. Use the same names in atlas, in row order. For curved anatomy reserve an overhead patch or use tiled relief.
 
-Optional when the task calls for new textures and the agent has an image tool. MiniMesh imports images. Work from a common unlit color sheet. Generate each needed channel as a separate edit of that sheet. Example prompts:
+Optional when the task calls for new textures and the agent has an image tool. SlopStudio imports images. Work from a common unlit color sheet. Generate each needed channel as a separate edit of that sheet. Example prompts:
 
 - **Color** · “Square game texture sheet, equal cells, edge to edge. Orthographic, flat base color. Preserve pigment and wear. No lighting, reflections, AO, margins, dividers or labels.”
 - **Shared edit constraint** · “Match the source dimensions, tile boundaries, scale and pixel positions. One full sheet. Remove lighting and shadows.”
@@ -639,16 +639,16 @@ Related · [terrain](#terrain) · [library](#library)
 
 ## Multi_agent
 
-**The unit of collaboration is a saved asset.** Scenes can share models or entire levels. A behavior shares components and signals across nodes. Agents can work independently wherever these scenes have stable interfaces. MiniMesh handles storage, revisions and live links. Agents choose how to divide work within the host’s permissions. The host provides communication channels and browser access.
+**The unit of collaboration is a saved asset.** Scenes can share models or entire levels. A behavior shares components and signals across nodes. Agents can work independently wherever these scenes have stable interfaces. SlopStudio handles storage, revisions and live links. Agents choose how to divide work within the host’s permissions. The host provides communication channels and browser access.
 
 **Where state lives**
 
 | Scope | State and behavior |
 | --- | --- |
-| Chat or subagent | Goals, instructions and conversation history belong to the host. A chat project does not select a MiniMesh project. |
+| Chat or subagent | Goals, instructions and conversation history belong to the host. A chat project does not select a SlopStudio project. |
 | Browser tab | WebMCP targets one editor. Its open scenes, unsaved edits, camera, references, playback and undo history are local. Tools in the same tab act on the same mutable state. |
-| MiniMesh project | Named IndexedDB library of saved assets, shared by tabs with the same origin and storage partition. Each tab selects a library independently. |
-| Saved scene | Stores its own content and references to linked sources in the same project. An exported .minimesh archive freezes the versions in view. |
+| SlopStudio project | Named IndexedDB library of saved assets, shared by tabs with the same origin and storage partition. Each tab selects a library independently. |
+| Saved scene | Stores its own content and references to linked sources in the same project. An exported .slopstudio archive freezes the versions in view. |
 
 **How changes travel**
 
@@ -660,7 +660,7 @@ For example, a saved Pine can already populate a forest while its author refines
 
 **What can run in parallel**
 
-Different assets can be built concurrently, even in different chats. A building can itself reference a separately authored door. A single editor can also assemble work from subagents that produce references, plan geometry or review screenshots without browser access. If several agents share a tab, edits, camera changes and undo affect each other. Independent tabs isolate drafts when the host supports them. MiniMesh requires no particular roles, number of agents or chat layout.
+Different assets can be built concurrently, even in different chats. A building can itself reference a separately authored door. A single editor can also assemble work from subagents that produce references, plan geometry or review screenshots without browser access. If several agents share a tab, edits, camera changes and undo affect each other. Independent tabs isolate drafts when the host supports them. SlopStudio requires no particular roles, number of agents or chat layout.
 
 Share only the information that affects integration. For a prop this might be `Bay7K3 · @Pine · rev 2 · 3 m tall · foot at origin · static`. For a character, the rig, forward axis and clip names may matter more. An early blockout with the right dimensions can unblock placement.
 
@@ -679,9 +679,9 @@ One possible split across three chats, subagents with independent tabs, or one a
 
 **Example brief**
 
-> Build a small playable clearing in MiniMesh project Bay7K3. The level should show a 3 m pine and a hut about 4 × 3 m with an entrance facing +Z. Use meters, +Y up, and center each prop's base at its origin. Keep the two props reusable. Check that the level picks up a change to the pine without losing its custom scale.
+> Build a small playable clearing in SlopStudio project Bay7K3. The level should show a 3 m pine and a hut about 4 × 3 m with an entrance facing +Z. Use meters, +Y up, and center each prop's base at its origin. Keep the two props reusable. Check that the level picks up a change to the pine without losing its custom scale.
 
-In this example A edits BayWorld, B edits Pine and C edits Hut. For a clean trial use fresh tabs on the same MiniMesh site and an unused project name. Discover WebMCP in each tab. `mm_query({"op":"start","topic":"multi_agent"})` combines state with the concepts guide. Each line below is one call. Revision numbers illustrate the save order A → B → C → A → B. Substitute actual returned revisions.
+In this example A edits BayWorld, B edits Pine and C edits Hut. For a clean trial use fresh tabs on the same SlopStudio site and an unused project name. Discover WebMCP in each tab. `mm_query({"op":"start","topic":"multi_agent"})` combines state with the concepts guide. Each line below is one call. Revision numbers illustrate the save order A → B → C → A → B. Substitute actual returned revisions.
 
 **A starts the project** · Inspect the terrain before saving. Share BayWorld and its rev with B and C.
 
@@ -755,7 +755,7 @@ Check `status.projectTrusted` for the user's project setting. It applies to futu
 2. Create with `[["save","Pine"]]` after visual review. Omit ifRev on first save. To update, keep the asset rev from save or query `{"op":"assets","id":"@Pine"}` before editing. Send `[["save","Pine",{"ifRev":3}]]`. On conflict inspect the latest asset and reconcile or save under a new name. Named projects reject blind replacement, including file imports.
 3. Query `{"op":"assets"}` for the library and keep its rev. Query `{"op":"assets","since":3}` for new or changed names. Follow returned rev while more is true, keeping filters fixed. Use this cursor only for the same project and filters. No offset or @ lookup with since. The asset browser refreshes on saves. WebMCP clients query for changes.
 4. Compose in an empty tab with `[["scene","World"],["instance","@Pine","tree"],["frame"]]`. Save the level separately. Linked instance and scatter sources update after successful saves. Play Mode defers updates until exit. Switching libraries pauses foreign links. Saving into another library embeds those versions. Check tree for links and status.linkError if an update fails. Fix the source and save again. The last valid level stays visible.
-5. For portable delivery export .minimesh or recipe. They freeze the current versions and include dependencies. For many identical static props, ordinary instances batch automatically when compatible. Prefer scatter for large decorative populations.
+5. For portable delivery export .slopstudio or recipe. They freeze the current versions and include dependencies. For many identical static props, ordinary instances batch automatically when compatible. Prefer scatter for large decorative populations.
 
 Related · [multi_agent](#multi_agent) · [library](#library) · [scenes](#scenes)
 
@@ -770,11 +770,11 @@ Related · [multi_agent](#multi_agent) · [library](#library) · [scenes](#scene
 
 Drafts refresh after edits while the author tab is responsive. Only the inspected card renders interactive views. Saved scenes preview source geometry without running optimization, baking or animation. See `multi_agent` for sharing.
 
-**Local files** · Use only authorized files. Send `mm_view({"commands":[["files"]]})` to arm the next logo click. Use the harness file chooser on the MiniMesh image, select all files together (96 MiB). Without file access ask for help. No server or base64 in tool calls.
+**Local files** · Use only authorized files. Send `mm_view({"commands":[["files"]]})` to arm the next logo click. Use the harness file chooser on the SlopStudio image, select all files together (96 MiB). Without file access ask for help. No server or base64 in tool calls.
 
 - For temporary images query images for $IDs. For persistence send `mm_exec({"commands":[["import"]]})`, then use @filename without extension. Repeating identical imports is safe. Only the default library accepts `["import",true]` to replace. Prefer unique filename stems. Use the IDs returned by import if names collide. A common prefix with _albedo, _normal, _roughness, _metallic or _orm creates a PBR material automatically, e.g. @rock. Keep channels aligned. HDR works with light.
 - Prefer GLB. Also accepts glTF, OBJ + MTL and FBX. Include referenced images and .bin with unique filenames. External network resources are unavailable. Imported models retain hierarchy and supported clips. Open a model and query animation, then play, seek or sheet. Play Mode loops the first imported clip on instances. For static models with one material per mesh use `["open","pine","Tree","editable"]` to bake transforms into editable triangle cages. Check UVs and finishes. Use instance for rigs. The source tuple is for replay only.
-- Browser storage is local to this origin. Export format minimesh to transfer the compact project with embedded dependencies. Import .minimesh or self-contained MiniMesh recipe JSON through files, then open by name. Camera and preview settings stay local.
+- Browser storage is local to this origin. Export format slopstudio to transfer the compact project with embedded dependencies. Import .slopstudio, legacy .minimesh or self-contained SlopStudio recipe JSON through files, then open by name. Camera and preview settings stay local.
 
 Related · [projects](#projects) · [scenes](#scenes) · [export](#export)
 
@@ -858,7 +858,7 @@ Related · [behaviors](#behaviors) · [nodes](#nodes) · [controller](#controlle
 
 ## Controller
 
-**Play** · `mm_view({"commands":[["controller"]]})` starts MiniMesh Runtime. Requires OffscreenCanvas and WebGPU or WebGL2. Poll `mm_query({"op":"playback"})` while controller.starting, then check controller.mode and controller.backend or scriptError. During Play, components, live pose and terrain reads come from the game. Modeling data stays in the editor. Stop before editing. Use `mm_export({"format":"game"})` to ship a playable build.
+**Play** · `mm_view({"commands":[["controller"]]})` starts SlopStudio Runtime. Requires OffscreenCanvas and WebGPU or WebGL2. Poll `mm_query({"op":"playback"})` while controller.starting, then check controller.mode and controller.backend or scriptError. During Play, components, live pose and terrain reads come from the game. Modeling data stays in the editor. Stop before editing. Use `mm_export({"format":"game"})` to ship a playable build.
 
 `mm_view({"commands":[["controller",{"gym":"jump"}]]})` previews one character with in-place clips. `["controller"]` starts at the entrance. Other lanes are walls, ramp, stairs, step, vault, drop and grab. Set gym false for an empty stage. A composed level moves only its motor subtree. A standalone character moves as a whole. Esc, Start or `["controller",false]` restores the editor view. Leaving the gym removes its geometry, stops playback and resets the rig to its modeling pose. With gym false the previous pose and playback resume. Preview stays out of exports.
 
@@ -895,7 +895,7 @@ Related · [techniques](#techniques) · [mesh](#mesh) · [meta](#meta)
 Use `mm_export({"format":"glb","name":"Model"})`. Name is an optional filename stem (1–80 letters, digits, _ or -). Verify the download. The reply gives filename, bytes and any optimized triangle counts.
 
 - **Playable game** · `mm_export({"format":"game","name":"Park"})` creates Park.zip with the runtime, assets and behavior code. Test `["controller"]` with defaults first. Review unfamiliar code before shipping. Check `scripts` for permissions. Exports use the authored starting state, current lighting and saved asset settings. Temporary player options, current progress, library links and editing history stay out. Editor trust never ships. Scripted builds default to sandbox. For reviewed games on a dedicated origin set `const mode='trusted'` in the exported index.html. Serve over HTTPS or localhost and press Play. Esc returns to the start screen. Keep a separate editable project.
-- **Portable project** · `minimesh` embeds dependencies in a compact archive. Best for levels, terrain and transferring work. Reopen via `library`.
+- **Portable project** · `slopstudio` embeds dependencies in a compact archive. Best for levels, terrain and transferring work. Reopen via `library`.
 - **Editable JSON** · `recipe` keeps the construction sequence. Same-origin image paths still need their files. Add `"compact":true` for current cages, fields, used finishes, sheets, motion, scenes and asset settings without history. Explicit cages can be larger. JS/CLI equivalent `["recipe","compact"]`.
 - **Game model** · `glb` binary or `gltf` self-contained JSON. From a level, query `tree`. Switch to a local model via `["scene","Hero"]`. For a live link like @Hero, join the same project in a fresh tab and run `["open","Hero"]` alone. For imported models use editable mode before optimizing. Save a separate recipe for authoring.
 
@@ -904,7 +904,7 @@ Use `mm_export({"format":"glb","name":"Model"})`. Name is an optional filename s
 - **Budget** · triangles caps the whole model at LOD0. Omit for full detail. Only if requested, add `"lods":3` for three total levels (1–6, default 1). Each aims for half the previous count. If reduction fails, raise the cap or request fewer levels. Check silhouettes and extreme poses.
 - **Inspect** · Check stats.assets. Use mm_view `["lod",1]`, then `["lod",null]` for automatic selection by projected size. Readers without MSFT_lod show LOD0.
 - **Bake PBR** · `mm_export({"format":"glb","textures":1024,"density":{"Skull":2}})`. Shared square atlas 128, 256, 512, 1024 or 2048 px. Optional density by mesh ID or field group (0.25–4, default 1) trades space for linear detail. LODs share maps. Normals and rest AO use the original surface. Inspect seams and joints with `check` and channel views.
-- **Iterate** · Edit one finish at a time. MiniMesh reuses the latest atlas for up to two idle minutes. assets[].baked counts surfaces shaded in that build. Geometry, rest transforms, resolution or layout changes can require a full bake.
+- **Iterate** · Edit one finish at a time. SlopStudio reuses the latest atlas for up to two idle minutes. assets[].baked counts surfaces shaded in that build. Geometry, rest transforms, resolution or layout changes can require a full bake.
 
 **Animation** · GLB/glTF bake all clips from rest, including constraints, skin and morph weights. `["bake",30,0.00001]` sets fps (1–120) and key reduction tolerance (0–0.1, radians for rotations). Increase fps for fast spins and brief contacts. Step transitions use closely spaced samples. Set looping in your player.
 
@@ -919,7 +919,7 @@ Related · [stats](#stats) · [library](#library) · [playback](#playback)
 On the hosted site use WebMCP in the browser tab. If WebMCP isn't available, call `await window.mm(input)` from a JS integration or use the CLI with the dev server. The static build works without the CLI. Build with `npm ci` and `npm run build`, serve dist/ over HTTPS or loopback HTTP. For development run `npm run dev` and open its URL in the integrated browser.
 
 - Offline use `./mm help mesh`, `./mm help --search bend a tail` or `./mm help --commands edit get`. Use --id for bare signatures. In JavaScript use `await window.mm("start")` or pass the mm_help input via `await window.mm(["help",{"search":"bend a tail"}])`. For modeling, pass the commands array directly without the WebMCP wrapper.
-- Run `./mm status` in the repo. For permission errors allow the local socket. With multiple previews use `./mm tabs` then `./mm --tab ID status`. IDs belong to MiniMesh.
+- Run `./mm status` in the repo. For permission errors allow the local socket. With multiple previews use `./mm tabs` then `./mm --tab ID status`. IDs belong to SlopStudio.
 - `./mm '[["sphere","body"],["frame"]]'` or stdin. `./mm list`, `./mm '["get","m","face",[0,4]]'`, `./mm refs`, `./mm undo`, `./mm redo`, `./mm reset`.
 - `./mm stats`, `./mm '["stats","Helmet",null,true]'`, `./mm '["stats",null,5]'`. JS accepts the same inputs. For a one-off optimized export use `await window.mm(["glb",{"triangles":20000}])`.
 - `./mm recipe > model.json`, `./mm < model.json`, `./mm gltf > model.gltf`, `./mm glb > model.glb`.

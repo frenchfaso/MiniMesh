@@ -235,7 +235,7 @@ export function clipData(animation, id) {
       !clip.walkLegs &&
       !clip.window &&
       !clip.fixes.length,
-    'Save a base MiniMesh clip or save the entire model',
+    'Save a base SlopStudio clip or save the entire model',
   )
   return [['clip', id, clip.duration, clip.repeat], ...clip.rows]
 }

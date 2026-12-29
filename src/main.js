@@ -39,7 +39,7 @@ import {
   isDisplay,
 } from './api/commands.js'
 import { registerWebMCP } from './api/webmcp.js'
-import guide from '../docs/minimesh.md?raw'
+import guide from '../docs/slopstudio.md?raw'
 import {
   invalidate,
   gameAssets,
@@ -111,7 +111,7 @@ const history = createHistory(rebuild)
 async function exportModel(binaryFormat, settings, file = false) {
   if (isLevel(history.state))
     throw Error(
-      'Use minimesh or recipe for a level. For GLB/glTF query tree and switch to the model with scene. See help export',
+      'Use slopstudio or recipe for a level. For GLB/glTF query tree and switch to the model with scene. See help export',
     )
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
   const imported = importedModel()
@@ -519,10 +519,10 @@ async function boot() {
   hot.send('mm:ready', { id })
 }
 boot().catch((err) => {
-  document.title = 'MiniMesh · Startup error'
+  document.title = 'SlopStudio · Startup error'
   const message = document.querySelector('#playing')
   message.textContent =
-    'MiniMesh could not start. ' + (err?.message || 'Check WebGPU or WebGL2 support.')
+    'SlopStudio could not start. ' + (err?.message || 'Check WebGPU or WebGL2 support.')
   message.hidden = false
   message.setAttribute('role', 'alert')
   console.error(err)

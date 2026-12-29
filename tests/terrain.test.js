@@ -19,7 +19,7 @@ import { worldSurface } from '../src/terrain/world.js'
 import { patchIndex, mapSource } from '../src/terrain/render.js'
 import { restoreAsset } from '../src/assets/library.js'
 
-const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
 const edit = (rows, state = createHistory(() => 0).state) =>
   editProject(
     state,

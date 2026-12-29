@@ -109,7 +109,7 @@ export function armTransfer() {
     logo.removeAttribute('title')
     document.querySelector('#images').click()
   }
-  return 'Click the MiniMesh logo once with the harness file chooser, then run import or query images.'
+  return 'Click the SlopStudio logo once with the harness file chooser, then run import or query images.'
 }
 export function setupImport() {
   const picker = document.querySelector('#images')

@@ -359,7 +359,7 @@ test('WebMCP requests exactly the configured levels and only returns compact exp
   const x = tools.find((t) => t.name === 'mm_export')
   const result = await x.execute({ format: 'glb', triangles: 500 })
   assert.deepEqual(calls[0], ['file', 'glb', { triangles: 500, lods: 1 }])
-  assert.deepEqual(result, { downloadRequested: 'MiniMesh.glb', bytes: 12, triangles: [500] })
+  assert.deepEqual(result, { downloadRequested: 'SlopStudio.glb', bytes: 12, triangles: [500] })
   await x.execute({ format: 'glb', lods: 3 })
   assert.deepEqual(calls[1], ['file', 'glb', { lods: 3 }])
   await assert.rejects(x.execute({ format: 'recipe', triangles: 100 }))

@@ -1,5 +1,5 @@
 {
-  "name": "minimesh",
+  "name": "slopstudio",
   "private": true,
   "type": "module",
   "version": "0.1.0",
@@ -20,7 +20,7 @@
     "vite": "8.4.5"
   },
   "license": "MIT",
-  "description": "Browser-based 3D modeling for AI agents with WebMCP and Three.js",
+  "description": "Browser-based 3D studio and game engine for AI agents with WebMCP and Three.js",
   "prettier": {
     "semi": false,
     "singleQuote": true,

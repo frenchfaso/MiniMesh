@@ -10,7 +10,7 @@ const files = {
   'XATLAS-LICENSE.txt': ['node_modules/xatlas-wasm/LICENSE', 'text/plain'],
   'XATLAS-NOTICE.txt': ['node_modules/xatlas-wasm/NOTICE', 'text/plain'],
   'BVH-LICENSE.txt': ['node_modules/three-mesh-bvh/LICENSE', 'text/plain'],
-  'minimesh.md': ['docs/minimesh.md', 'text/markdown'],
+  'slopstudio.md': ['docs/slopstudio.md', 'text/markdown'],
   'LICENSE.txt': ['LICENSE', 'text/plain'],
   'THREE-LICENSE.txt': ['node_modules/three/LICENSE', 'text/plain'],
   'MESHOPTIMIZER-LICENSE.txt': ['docs/meshoptimizer-license.txt', 'text/plain'],

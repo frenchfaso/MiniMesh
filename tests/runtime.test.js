@@ -293,7 +293,7 @@ test('native and trusted Play use direct workers, pin source at startup and term
   let packet, terminated
   class Worker {
     constructor(url) {
-      assert.equal(url, './minimesh-runtime.js')
+      assert.equal(url, './slopstudio-runtime.js')
     }
     postMessage(_, [port]) {
       this.port = port

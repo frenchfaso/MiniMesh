@@ -52,7 +52,7 @@ function download(name, blob) {
 async function exportFile(
   run,
   save,
-  { format, name = 'MiniMesh', triangles, lods, textures, density, compact },
+  { format, name = 'SlopStudio', triangles, lods, textures, density, compact },
 ) {
   if (!formats.includes(format)) throw Error('Expected format ' + formats.join(', '))
   if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(name))
@@ -68,8 +68,8 @@ async function exportFile(
     await save(name + '.zip', blob)
     return { downloadRequested: name + '.zip', bytes: blob.size }
   }
-  if (format === 'minimesh') {
-    if (custom || compact !== undefined) throw Error('MiniMesh archives use compact scene data')
+  if (format === 'slopstudio') {
+    if (custom || compact !== undefined) throw Error('SlopStudio archives use compact scene data')
     const { pack } = await import('../assets/package.js')
     const blob = await pack(await run(['recipe', 'compact']))
     await save(file, blob)
@@ -330,7 +330,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_export',
-      'Download a playable game ZIP, animated GLB/glTF or editable minimesh/recipe. Inherit asset settings or set triangle budget, texture bake or explicit LODs. See mm_help topic mm_export. Verify download.',
+      'Download a playable game ZIP, animated GLB/glTF or editable .slopstudio/recipe. Inherit asset settings or set triangle budget, texture bake or explicit LODs. See mm_help topic mm_export. Verify download.',
       {
         async: background,
         compact: {
@@ -416,7 +416,7 @@ export async function registerWebMCP(run, guide, host = window, painted) {
             execute: async (input) => {
               try {
                 if (!ready)
-                  throw Error('MiniMesh tools are unavailable. Rediscover tools in this tab.')
+                  throw Error('SlopStudio tools are unavailable. Rediscover tools in this tab.')
                 const value = await execute(input)
                 if ((name === 'mm_exec' && !input.async) || name === 'mm_view') await painted?.()
                 if (modern) return { result: value }
@@ -440,7 +440,7 @@ export async function registerWebMCP(run, guide, host = window, painted) {
       if (registry?.unregisterTool) {
         await Promise.allSettled(registered.map(async (name) => registry.unregisterTool(name)))
       }
-      console.warn('MiniMesh WebMCP registration:', api, err)
+      console.warn('SlopStudio WebMCP registration:', api, err)
     }
   }
   return { api: null, tools: [] }

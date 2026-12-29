@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { project, projects, useProject, transaction } from '../src/assets/projects.js'
 import { assets, lookup, storeAssets } from '../src/assets/library.js'
-import { importedRecipe } from '../src/assets/package.js'
+import { importedRecipe, pack } from '../src/assets/package.js'
+import { importSelection } from '../src/assets/import.js'
 import { toolsFor } from '../src/api/webmcp.js'
 
 const item = (name, data = name) => ({ name, data, kind: 'texture' })
@@ -78,7 +79,7 @@ test('asset deltas page by committed revision through imports and concurrent sav
 })
 
 test('WebMCP exposes project discovery without overloading projection or recipe playback', async () => {
-  const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+  const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
   const [edit, query, , , help] = toolsFor((msg) => msg, guide)
   assert.equal(await query.execute({ op: 'projects' }), 'projects')
   assert.deepEqual(await query.execute({ op: 'assets', since: 0 }), [
@@ -105,7 +106,7 @@ test('WebMCP exposes project discovery without overloading projection or recipe 
 })
 
 test('a draft label or opt-out belongs to the selected project in one tab', async () => {
-  const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+  const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
   const [edit, , , , help] = toolsFor((msg) => msg, guide)
   const commands = [['useProject', 'Valley', 'Props']]
   assert.deepEqual(edit.execute({ commands }), commands)
@@ -157,4 +158,26 @@ test('updating an asset scans the catalog only when it drops a shared file', asy
   assert.equal(await blobCount(), 1)
   await storeAssets([item('B', 'plain')], false, false, b.rev)
   assert.equal(await blobCount(), 0)
+})
+
+test('both generations of portable projects import into the same local library', async () => {
+  await useProject('Archive compatibility')
+  const commands = [['mesh', 'part', 'box']]
+  const raw = new Blob([JSON.stringify({ minimesh: 1, commands })])
+  const legacy = await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+  const current = await pack(commands)
+  const manifest = await new Response(
+    current.stream().pipeThrough(new DecompressionStream('gzip')),
+  ).json()
+  assert.deepEqual(manifest, { slopstudio: 1, commands })
+  const files = [new File([legacy], 'Old.minimesh'), new File([current], 'New.slopstudio')]
+  const result = await importSelection(
+    files.map((file) => ({ file })),
+    false,
+  )
+  assert.deepEqual(result, [
+    ['Old', 'model'],
+    ['New', 'model'],
+  ])
+  assert.deepEqual((await lookup('Old')).data, (await lookup('New')).data)
 })

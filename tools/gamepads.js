@@ -1,4 +1,4 @@
-// Maintainer-only generator. All runtime data is bundled with MiniMesh.
+// Maintainer-only generator. All runtime data is bundled with SlopStudio.
 // Run from the repository root. Pass a directory of cached inputs for offline rebuilds.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, basename } from 'node:path'
@@ -40,7 +40,7 @@ async function read(repo, revision, path) {
 }
 const input = []
 let notice =
-  'MiniMesh gamepad profiles\n\nAdapted and deduplicated from the following sources. The resulting data is modified.\n'
+  'SlopStudio gamepad profiles\n\nAdapted and deduplicated from the following sources. The resulting data is modified.\n'
 for (const [repo, revision, path, license] of sources) {
   input.push(await read(repo, revision, path))
   const text = await read(repo, revision, license)
@@ -67,7 +67,7 @@ const candidates = new Map()
 let imported = 0,
   invalid = 0
 function add(key, fields) {
-  // MiniMesh tests axis buttons as digital inputs, so +aN and aN are equivalent.
+  // SlopStudio tests axis buttons as digital inputs, so +aN and aN are equivalent.
   const values = controls.map((k) =>
     (fields[k] || '_').replace(/^\+a/, 'a').replace(/^(a\d+)~$/, (_, axis) => '-' + axis),
   )

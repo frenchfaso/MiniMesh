@@ -3,8 +3,8 @@ import { build } from 'vite'
 // The sandbox cannot load relative imports. Keep both pieces independent of
 // the editor's dependency graph, even on the development server.
 const entries = {
-  'minimesh-runtime.js': ['worker', 'iife'],
-  'minimesh-player.js': ['standalone', 'es'],
+  'slopstudio-runtime.js': ['worker', 'iife'],
+  'slopstudio-player.js': ['standalone', 'es'],
 }
 async function bundle([entry, format]) {
   const result = await build({
@@ -16,7 +16,7 @@ async function bundle([entry, format]) {
       rolldownOptions: { output: { codeSplitting: false } },
       write: false,
       target: 'es2022',
-      lib: { name: 'MiniMeshRuntime', entry: 'src/runtime/' + entry + '.js', formats: [format] },
+      lib: { name: 'SlopStudioRuntime', entry: 'src/runtime/' + entry + '.js', formats: [format] },
     },
   })
   const chunks = [result].flat().flatMap((o) => o.output)
@@ -25,7 +25,7 @@ async function bundle([entry, format]) {
 }
 export function runtime() {
   return {
-    name: 'minimesh-runtime',
+    name: 'slopstudio-runtime',
     configureServer(server) {
       for (const [file, entry] of Object.entries(entries)) {
         let cached

@@ -2,7 +2,7 @@
 // A watcher requests a poster on arrival. Idle editors send no image traffic.
 export function draftFeed(name, draw, changed, Channel = globalThis.BroadcastChannel) {
   if (!name || !Channel) return
-  const channel = new Channel('minimesh-drafts:' + name)
+  const channel = new Channel('slopstudio-drafts:' + name)
   const id = crypto.randomUUID()
   const watchers = new Map(),
     rows = new Map()

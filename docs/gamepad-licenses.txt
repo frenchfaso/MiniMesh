@@ -1,4 +1,4 @@
-MiniMesh gamepad profiles
+SlopStudio gamepad profiles
 
 Adapted and deduplicated from the following sources. The resulting data is modified.
 

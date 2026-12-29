@@ -1,5 +1,4 @@
-// One database per named library. Keep the original database and its keys
-// intact so older tabs can continue using it, even during a Pages rollout.
+// Stable browser storage IDs keep existing local libraries and tab selections accessible.
 const prefix = 'minimesh-project:'
 const sessionKey = 'minimesh.activeProject'
 export let project = null,
@@ -83,7 +82,7 @@ export async function useProject(name, label) {
 
 export function watchProjects(refresh) {
   if (!globalThis.BroadcastChannel) return
-  channel = new BroadcastChannel('minimesh-projects')
+  channel = new BroadcastChannel('slopstudio-projects')
   channel.onmessage = ({ data }) => {
     if (data === project) refresh()
   }

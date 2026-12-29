@@ -1,4 +1,4 @@
-name: Test and deploy MiniMesh
+name: Test and deploy SlopStudio
 
 on:
   push:

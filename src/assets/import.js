@@ -79,7 +79,7 @@ export async function importSelection(list, replace, thumbnail) {
           : { size: [info.width, info.height], preview: await previewOf(src) }),
       })
     } else if (/\.(mtl|bin)$/i.test(name)) sidecars.set(name, await binary(file))
-    else if (/\.(json|minimesh)$/i.test(name)) {
+    else if (/\.(json|slopstudio|minimesh)$/i.test(name)) {
       const commands = /\.json$/i.test(name) ? JSON.parse(await file.text()) : await unpack(file)
       entries.push(importedRecipe(commands, stem(name)))
     } else check(/\.(glb|gltf|obj|fbx)$/i.test(name), 'Unsupported file ' + name)

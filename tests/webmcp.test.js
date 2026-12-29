@@ -11,7 +11,7 @@ import { createHelp, previewBatch, queries, shapes } from '../src/api/commands.j
 import { apply, inspect } from '../src/model/model.js'
 import { registerWebMCP, toolsFor } from '../src/api/webmcp.js'
 
-const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
 function tools(run = assert.fail, save = assert.fail) {
   return Object.fromEntries(toolsFor(run, guide, save).map((t) => [t.name, t]))
 }
@@ -674,10 +674,10 @@ test('each registered tool leads to focused examples that pass its own WebMCP en
   }
   assert.deepEqual(saved, [
     'Gate.glb',
-    'MiniMesh.glb',
+    'SlopStudio.glb',
     'Park.zip',
-    'Park.minimesh',
-    'MiniMesh.json',
+    'Park.slopstudio',
+    'SlopStudio.json',
   ])
 })
 
@@ -739,7 +739,7 @@ test('mm_help ranks real agent goals with bounded follow-ups', () => {
     ['project trust', 'scripts'],
     ['background job', 'status'],
     ['texture baking', 'glb'],
-    ['export a level', 'minimesh'],
+    ['export a level', 'slopstudio'],
     ['smooth organic shape', 'sphere'],
     ['sculpt a nose with proportional falloff', 'edit'],
     ['import a grayscale terrain height map', 'heightmap'],
@@ -851,7 +851,7 @@ test('game export ships the selected runtime and refuses model-only settings', a
   const result = await x.execute({ format: 'game', name: 'Bay' })
   assert.equal(result.downloadRequested, 'Bay.zip')
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()))
-  assert.ok(files['minimesh-runtime.js'] && files['minimesh-player.js'])
+  assert.ok(files['slopstudio-runtime.js'] && files['slopstudio-player.js'])
   assert.ok(!new TextDecoder().decode(files['index.html']).includes(source))
   assert.match(new TextDecoder().decode(files['index.html']), /const mode='sandbox'/)
   assert.equal((await decodeGame(files['game.bin'])).source, source)

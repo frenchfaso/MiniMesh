@@ -13,7 +13,7 @@ import { catalog, configure } from '../src/scene/nodes.js'
 import { Vehicle } from '../src/scene/vehicle.js'
 import { Gym } from '../src/animation/gym.js'
 
-const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
 const initial = () => createHistory(() => 0).state
 function edit(commands, state = initial()) {
   return editProject(

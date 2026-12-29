@@ -4,9 +4,9 @@ import { chmodSync, existsSync, unlinkSync, lstatSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 export const bridge = {
-  name: 'minimesh-local-bridge',
+  name: 'slopstudio-local-bridge',
   configureServer(server) {
-    const path = resolve('.minimesh.sock')
+    const path = resolve('.slopstudio.sock')
     const clients = new Map(),
       pending = new Map()
     server.ws.on('mm:ready', ({ id }, client) => {
@@ -40,7 +40,7 @@ export const bridge = {
               JSON.stringify({
                 error: clients.size
                   ? 'Specify --tab ID: ' + [...clients.keys()].join(' ')
-                  : 'Open the MiniMesh preview first',
+                  : 'Open the SlopStudio preview first',
               }),
             )
           const key = randomUUID(),
@@ -60,7 +60,7 @@ export const bridge = {
         }
       })
     })
-    ipc.on('error', (e) => console.warn('MiniMesh bridge:', e.message))
+    ipc.on('error', (e) => console.warn('SlopStudio bridge:', e.message))
     server.httpServer.once('listening', () => {
       if (existsSync(path)) {
         if (!lstatSync(path).isSocket()) return

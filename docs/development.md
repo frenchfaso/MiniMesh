@@ -1,4 +1,4 @@
-# Working with MiniMesh
+# Working with SlopStudio
 
 ## Run locally
 
@@ -28,13 +28,13 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 | `+`, `-`, arrows | Zoom or pan under the pointer |
 | `Shift+arrows` | Orbit in perspective |
 
-## MiniMesh Runtime
+## SlopStudio Runtime
 
-Test default Play and review any JS behaviors before distributing them. Use `mm_export({"format":"game","name":"Demo"})`. Extract Demo.zip and serve the folder over HTTPS or localhost. The archive includes the game code and assets, so check that you can share them. Keep the license files with the build. Keep a separate .minimesh project for editing.
+Test default Play and review any JS behaviors before distributing them. Use `mm_export({"format":"game","name":"Demo"})`. Extract Demo.zip and serve the folder over HTTPS or localhost. The archive includes the game code and assets, so check that you can share them. Keep the license files with the build. Keep a separate .slopstudio project for editing.
 
-The exported page loads `minimesh-player.js`. For a custom page in the same folder, size a canvas with CSS and call `play(canvas, onExit)` from a user gesture. It returns a stop function. For custom input, `launchGame(canvas, bytes, {onError})` takes ownership of a Uint8Array containing game.bin. Call `run.tick(seconds, standardGamepad, keyboardCodes, [dragX, dragY], zoom)` once per animation frame. Drag is in radians. All arguments after seconds are optional. Inspect `run.info`, await `run.query(["components","player"])` or call `run.stop()`. Serve matching versions of both bundles and game.bin together.
+The exported page loads `slopstudio-player.js`. For a custom page in the same folder, size a canvas with CSS and call `play(canvas, onExit)` from a user gesture. It returns a stop function. For custom input, `launchGame(canvas, bytes, {onError})` takes ownership of a Uint8Array containing game.bin. Call `run.tick(seconds, standardGamepad, keyboardCodes, [dragX, dragY], zoom)` once per animation frame. Drag is in radians. All arguments after seconds are optional. Inspect `run.info`, await `run.query(["components","player"])` or call `run.stop()`. Serve matching versions of both bundles and game.bin together.
 
-Editor Play and standalone games run the same `minimesh-runtime.js` worker. The editor picks the mode from the current project's active scripts. Built-in scenes use a same-origin worker (`native`) that rejects custom JS. By default, scripts run in an opaque sandbox with network access blocked. Use the shield beside Play to **Trust project** once. The decision is stored in this browser by project name and shared across tabs on the same origin and storage partition. It persists across reloads until **Revoke trust** or clearing site data. The unnamed library grant lasts only in this tab until reload.
+Editor Play and standalone games run the same `slopstudio-runtime.js` worker. The editor picks the mode from the current project's active scripts. Built-in scenes use a same-origin worker (`native`) that rejects custom JS. By default, scripts run in an opaque sandbox with network access blocked. Use the shield beside Play to **Trust project** once. The decision is stored in this browser by project name and shared across tabs on the same origin and storage partition. It persists across reloads until **Revoke trust** or clearing site data. The unnamed library grant lasts only in this tab until reload.
 
 Trust covers all current and future project scripts, including edits by other agents and code you import. These scripts can access the network and read, change or delete every project's data on this origin. Use a separate restricted project for unfamiliar code. Changing libraries leaves open scripts attached to their original project. WebMCP can inspect permissions but cannot grant project trust. Restricted projects keep the per-source sandbox review flow.
 
@@ -50,7 +50,7 @@ With a character and animation clips loaded, press **Enter**, press **Start** on
 
 A project stores named definitions in one recipe. Switch with `scene`, reuse with `instance` and inspect with `tree`. The active definition expands into Three.js groups. Instances share source geometry and materials while keeping their own rigs and transforms. Play Mode resets movement and signal effects on exit. Save the complete recipe before reloading. Switch to a model definition for GLB or glTF.
 
-Use [scenes](minimesh.md#scenes) and [nodes](minimesh.md#nodes) for examples. The four presets expand into ordinary components. One player can control a level. Third person requires an animated MiniMesh character. First person also works on an empty node. The car uses arcade steering and the gym's collision solver. Free flight ignores obstacles.
+Use [scenes](slopstudio.md#scenes) and [nodes](slopstudio.md#nodes) for examples. The four presets expand into ordinary components. One player can control a level. Third person requires an animated SlopStudio character. First person also works on an empty node. The car uses arcade steering and the gym's collision solver. Free flight ignores obstacles.
 
 To extend a controller, replace a component or attach a child pivot, trigger or signal through WebMCP. To implement a new behavior in source, define its parameters in `src/scene/nodes.js`, compose it in `src/scene/runtime.js` and connect its simulation in `src/runtime/player.js`. Keep device profiles separate from movement rules. Cover defaults, overrides, reset and recipe replay in tests.
 
@@ -58,7 +58,7 @@ To extend a controller, replace a component or attach a child pivot, trigger or 
 
 Play Mode uses one third-person layout based on The Witcher 3. The gym and the empty stage share it. The same physical positions perform the same actions across controllers, even when the button labels differ.
 
-Move relative to the camera. Push lightly to walk and farther to run. Pull back to turn and approach the camera. Hold focus to face away from the camera while strafing, backpedaling or dodging. MiniMesh uses focus to test combat movement without a target.
+Move relative to the camera. Push lightly to walk and farther to run. Pull back to turn and approach the camera. Hold focus to face away from the camera while strafing, backpedaling or dodging. SlopStudio uses focus to test combat movement without a target.
 
 | Action | Position | Xbox | PlayStation | 8BitDo Lite 2 | Keyboard / mouse |
 | --- | --- | --- | --- | --- | --- |
@@ -82,11 +82,11 @@ For a high drop, select the drop lane and run forward. With a RollLand clip and 
 
 The reusable `CharacterMotor` in `src/animation/motor.js` takes a course with axis-aligned blocks (`x, z, width, depth, height` in body heights), optional limits and a stair flight. `Gym` supplies the example course and spawn points. The motor selects the action from obstacle height, width and clearance. Play Mode samples clips against progress through that action, descent speed or landing impact. It adjusts compatible biped rigs for stance, slopes, stairs and ledges. Clips are exportable. Course geometry and runtime corrections stay out of GLB and glTF exports.
 
-Use `["controller",{"gym":false}]` for an empty stage. See [controller](minimesh.md#controller) for clip and speed overrides.
+Use `["controller",{"gym":false}]` for an empty stage. See [controller](slopstudio.md#controller) for clip and speed overrides.
 
 ### Controller mappings
 
-Standard controllers use the browser layout directly. For unmapped devices, MiniMesh loads a local catalog once and caches the result for each device shape. Run `./mm gamepads` to see the selected index, raw inputs, profile and any mismatch. The 8BitDo Lite 2 Bluetooth layout was measured on macOS. Other browser-specific layouts and platform-specific SDL candidates come from [four pinned sources](gamepad-licenses.txt).
+Standard controllers use the browser layout directly. For unmapped devices, SlopStudio loads a local catalog once and caches the result for each device shape. Run `./mm gamepads` to see the selected index, raw inputs, profile and any mismatch. The 8BitDo Lite 2 Bluetooth layout was measured on macOS. Other browser-specific layouts and platform-specific SDL candidates come from [four pinned sources](gamepad-licenses.txt).
 
 SDL numbering can differ from the browser even when control counts match. Treat SDL profiles as best effort. Unknown IDs, incompatible layouts and ambiguous matches fall back to keyboard controls. To add a verified exception, record the browser ID, button count, axes and physical controls, then add a narrow match in `src/viewport/pad-profiles.js` and a regression fixture.
 
@@ -94,7 +94,7 @@ Run `node tools/gamepads.js` to refresh the checked-in catalog and notices after
 
 ## Save and reopen
 
-Press **B** for read-only previews. Ask your agent to save to the local library and open by name. Library storage belongs to this browser profile and site. For backups or transfers, export a `.minimesh` project with embedded assets. See the [library guide](minimesh.md#library) for supported imports.
+Press **B** for read-only previews. Ask your agent to save to the local library and open by name. Library storage belongs to this browser profile and site. For backups or transfers, export a `.slopstudio` project with embedded assets. See the [library guide](slopstudio.md#library) for supported imports.
 
 Use a **recipe** to keep the construction sequence as JSON. A recipe starts with a scene clear. Replay it in a fresh tab and keep any external image URLs available. References and preview settings are separate. GLB and glTF include geometry, materials, UVs, skins, morph targets and baked animation clips. Keep the editable recipe separately.
 
@@ -102,16 +102,16 @@ Use a **recipe** to keep the construction sequence as JSON. A recipe starts with
 
 - `npm test` runs geometry, animation, export round-trip, command, documentation and WebMCP tests.
 - `npm run build` creates a static app in `dist/`. Serve it over HTTPS or loopback HTTP. Only the Vite development server provides the local CLI bridge.
-- `./mm help` lists [guide topics](minimesh.md). Try `./mm help --search bend a tail` and `./mm help --commands edit get` for the same results as mm_help. Help works offline. Other CLI commands use a local Unix socket.
+- `./mm help` lists [guide topics](slopstudio.md). Try `./mm help --search bend a tail` and `./mm help --commands edit get` for the same results as mm_help. Help works offline. Other CLI commands use a local Unix socket.
 - Keep generated assets and personal recipes in `outputs/` or `work/`. Both directories are ignored by Git.
 
 ### Release checks
 
 After a clean `npm ci`, run the tests and build, then use `npm exec -- vite preview` to test the static site. Use a fresh project for these checks.
 
-1. In two tabs on the same origin, query `start` and follow the [parallel example](minimesh.md#team_example). Check the live draft in **B** and the saved revision in `tree.links`.
+1. In two tabs on the same origin, query `start` and follow the [parallel example](slopstudio.md#team_example). Check the live draft in **B** and the saved revision in `tree.links`.
 2. Run Play on a terrain. Save a changed prefab in the second tab. The running game keeps its version. After **Esc**, check the new revision, save the level and reopen it.
-3. Check `playback` after startup. Try a native scene, the [script example](minimesh.md#scripts) without project trust, and the WebGL2 fallback. Stop and restart each. Check the console and the restored editor view.
+3. Check `playback` after startup. Try a native scene, the [script example](slopstudio.md#scripts) without project trust, and the WebGL2 fallback. Stop and restart each. Check the console and the restored editor view.
 4. Export a game ZIP. Serve the extracted folder separately, press Play and return with **Esc**. Reopen an editable archive and compare scene counts. For character changes, load an exported animated GLB and check the clips.
 
 ## Layout
@@ -125,19 +125,19 @@ After a clean `npm ci`, run the tests and build, then use `npm exec -- vite prev
 - `src/runtime/` runs the game in a worker for editor Play and standalone builds.
 - `src/viewport/` renders views and handles camera controls and references.
 - `src/main.js` dispatches commands from WebMCP, JavaScript and the development bridge.
-- `docs/minimesh.md` powers both in-app help and the hosted agent guide.
+- `docs/slopstudio.md` powers both in-app help and the hosted agent guide.
 - `tools/bridge.js` connects the local `./mm` CLI to the Vite development server.
 - `tests/` includes executable examples from the agent guide.
 
 ## Deploy
 
-Every push to `main` runs the tests and verifies the production build. GitHub Actions deploys only `dist/` to [GitHub Pages](https://frenchfaso.github.io/MiniMesh/). Pull requests run the same checks without publishing.
+Every push to `main` runs the tests and verifies the production build. GitHub Actions deploys only `dist/` to [GitHub Pages](https://frenchfaso.github.io/SlopStudio/). Pull requests run the same checks without publishing.
 
-To verify a deployment, open a fresh tab, discover WebMCP tools and call `mm_query` with `{"op":"start"}`. Try `mm_help({"search":"bend a dinosaur tail"})` and follow a topic. The [hosted agent guide](https://frenchfaso.github.io/MiniMesh/minimesh.md) should match `docs/minimesh.md`.
+To verify a deployment, open a fresh tab, discover WebMCP tools and call `mm_query` with `{"op":"start"}`. Try `mm_help({"search":"bend a dinosaur tail"})` and follow a topic. The [hosted agent guide](https://frenchfaso.github.io/SlopStudio/slopstudio.md) should match `docs/slopstudio.md`.
 
 ## Game assets
 
-Use `asset` on a model definition to build shared render geometry for its instances. No extra LODs are generated unless you request them. For a one-off file, use the same options on `mm_export`. See [Export](minimesh.md#export).
+Use `asset` on a model definition to build shared render geometry for its instances. No extra LODs are generated unless you request them. For a one-off file, use the same options on `mm_export`. See [Export](slopstudio.md#export).
 
 The worker runs Three.js's bundled meshoptimizer after subdivision, UV projection, skin binding and morph setup. It reduces each level from full detail, remaps all attributes together, and keeps each surface separate. The first level has a hard model-wide triangle cap. Later levels target half the previous count. A failed build leaves the current model and undo cursor intact. The simplifier's error score is a heuristic. Check silhouettes, UVs and extreme poses at the intended screen size.
 

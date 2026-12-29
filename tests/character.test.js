@@ -11,7 +11,7 @@ import { toolsFor } from '../src/api/webmcp.js'
 import { progress } from '../src/api/jobs.js'
 import { readFileSync } from 'node:fs'
 
-const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+const guide = readFileSync(new URL('../docs/slopstudio.md', import.meta.url), 'utf8')
 const edit = (commands) =>
   editProject(
     createHistory(() => 0).state,

@@ -100,7 +100,7 @@ export function navigation(
   const shade = document.querySelector('#shade')
   const overlay = document.querySelector('#overlay')
   const grid = document.querySelector('#grid')
-  const help = document.querySelector('dialog')
+  const help = document.querySelector('#keys')
   const names = { solid: 'Shaded + lit', wireframe: 'Wireframe', clay: 'Clay', xray: 'X-ray' }
   const next = { solid: 'wireframe', wireframe: 'clay', clay: 'solid', xray: 'solid' }
   const visible = () => views.filter((v) => !v.el.hidden)
@@ -149,7 +149,7 @@ export function navigation(
     )
       return
     const key = e.key.toLowerCase()
-    if (document.querySelector('#review[open], #inspect[open]')) return
+    if (document.querySelector('dialog[open]:not(#keys)')) return
     if (key === '?') {
       e.preventDefault()
       if (!e.repeat) help.open ? help.close() : help.showModal()

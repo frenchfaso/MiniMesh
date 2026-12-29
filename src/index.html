@@ -2,6 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Honor an override before the renderer and the rest of the editor load.
+      try {
+        const mode = JSON.parse(localStorage.getItem('slopstudio.theme'))?.mode
+        if (mode === 'light' || mode === 'dark') document.documentElement.style.colorScheme = mode
+      } catch {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SlopStudio</title>
     <link rel="icon" href="./logo.svg" />
@@ -19,7 +27,7 @@
       aria-description="Use mm_query with op start for state and map. Search SlopStudio tools with mm_help. See slopstudio.md for the agent guide."
     ></main>
     <canvas id="render"></canvas>
-    <img id="logo" src="./logo.svg" alt="SlopStudio" draggable="false" />
+    <div id="logo" role="img" aria-label="SlopStudio"></div>
     <input id="images" type="file" aria-label="Agent file transfer" multiple hidden />
     <nav aria-label="Viewport controls">
       <button
@@ -35,8 +43,8 @@
           <defs>
             <radialGradient id="lit" cx=".32" cy=".28" r=".7">
               <stop stop-color="#fff" />
-              <stop offset=".48" stop-color="#b5abe7" />
-              <stop offset="1" stop-color="#5a527c" />
+              <stop offset=".48" stop-color="#b8b8b8" />
+              <stop offset="1" stop-color="#484848" />
             </radialGradient>
           </defs>
           <circle cx="12" cy="12" r="9" fill="url(#lit)" stroke-width="1" />
@@ -47,8 +55,8 @@
           <path d="M3 12h18M5 6q7 4 14 0M5 18q7-4 14 0" />
         </svg>
         <svg class="clay" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" fill="#aaaeb9" />
-          <path d="M5 17A9 9 0 0 1 17 5Q17 17 5 17" fill="#eeeff4" stroke="none" />
+          <circle cx="12" cy="12" r="9" fill="#aaa" />
+          <path d="M5 17A9 9 0 0 1 17 5Q17 17 5 17" fill="#eee" stroke="none" />
         </svg>
         <svg class="xray" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" stroke-dasharray="3 3" />
@@ -96,6 +104,12 @@
       <button id="browse" title="Asset library (B)" aria-keyshortcuts="B" aria-label="Asset library" aria-controls="library" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h7l2 3h9v12H3Z M3 11h18"/></svg>
       </button>
+      <button id="theme" aria-label="Theme" aria-controls="themes" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" />
+        </svg>
+      </button>
       <button
         id="help"
         aria-label="Keyboard shortcuts"
@@ -108,7 +122,7 @@
       </button>
     </nav>
     <output hidden id="playing"></output>
-    <dialog aria-labelledby="shortcuts">
+    <dialog id="keys" aria-labelledby="shortcuts">
       <h2 id="shortcuts">Keyboard shortcuts</h2>
       <button aria-label="Close shortcuts" title="Close (Esc)" autofocus>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6" /></svg>
@@ -157,6 +171,20 @@
         <dt>Shortcuts</dt>
         <dd>?</dd>
       </dl>
+    </dialog>
+    <dialog id="themes" aria-labelledby="theme-title">
+      <h2 id="theme-title">Theme</h2>
+      <form method="dialog">
+        <button aria-label="Close theme" title="Close (Esc)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6" /></svg>
+        </button>
+      </form>
+      <div class="modes" role="radiogroup" aria-label="Appearance">
+        <label><input type="radio" name="mode" value="system" />System</label>
+        <label><input type="radio" name="mode" value="light" />Light</label>
+        <label><input type="radio" name="mode" value="dark" />Dark</label>
+      </div>
+      <div class="pairs" role="radiogroup" aria-label="Theme pair"></div>
     </dialog>
     <dialog id="review" aria-labelledby="review-title">
       <h2 id="review-title">Project trust · <strong></strong></h2>

@@ -1,3 +1,4 @@
+import { setupTheme, theme } from './theme.js'
 import { runtimeSession } from './session.js'
 import { localURL } from './images.js'
 import { inspectionMap } from './inspection.js'
@@ -10,8 +11,7 @@ import { navigation } from './navigation.js'
 import { defaultStyle, paintBitmap, planDisplay, planePoint } from './references.js'
 import { vec } from '../model/topology.js'
 const stage = document.querySelector('main'),
-  views = [],
-  colors = ['#fa7684', '#68d7aa', '#749fff']
+  views = []
 const scene = new T.Scene()
 export const world = new T.Group()
 export const gameAssets = createAssets()
@@ -76,9 +76,17 @@ let refreshControls,
   grid = true,
   axes = true,
   current = 'quad'
-const vp = new T.Vector3()
+const toolbar = document.querySelector('nav')
+let controlsBox
+function measureControls() {
+  controlsBox = toolbar.getBoundingClientRect()
+  for (const v of views) v.guide = null
+  invalidate()
+}
+
 function guide(v) {
   const { ctx, w, h, camera, target } = v
+  const { palette, axes: colors } = theme
   // Animation changes the model every frame, but often leaves the guides untouched.
   const prev = (v.guide ??= {
     view: new T.Matrix4(),
@@ -86,6 +94,7 @@ function guide(v) {
     target: new T.Vector3(),
   })
   if (
+    prev.palette === palette &&
     prev.grid === grid &&
     prev.axes === axes &&
     prev.ref === v.ref &&
@@ -94,6 +103,7 @@ function guide(v) {
     prev.projection.equals(camera.projectionMatrix)
   )
     return
+  prev.palette = palette
   prev.grid = grid
   prev.axes = axes
   prev.ref = v.ref
@@ -125,8 +135,9 @@ function guide(v) {
     paintBitmap(v, ctx)
   }
   function project(p) {
-    vp.copy(p).project(camera)
-    return [(0.5 + vp.x * 0.5) * w, (0.5 - vp.y * 0.5) * h, vp.z]
+    p.project(camera)
+    p.x = (0.5 + p.x * 0.5) * w
+    p.y = (0.5 - p.y * 0.5) * h
   }
   const isP = camera.isPerspectiveCamera
   const span = isP
@@ -147,12 +158,18 @@ function guide(v) {
     const dir = isP && camera.getWorldDirection(new T.Vector3())
     const limit = isP && camera.position.dot(dir) + 0.05
     const n = Math.ceil(Math.max(w, h) / 24) * 2
+    // Batch the grid by weight and reuse the endpoints across all lines.
+    const a = new T.Vector3(),
+      b = new T.Vector3()
+    const minor = new Path2D(),
+      major = new Path2D()
     for (const axis of flat) {
       const other = flat.find((i) => i !== axis)
+      const axisLine = new Path2D()
       for (let j = -n; j <= n; j++) {
         const t = Math.round(center[other] / step) + j
-        const a = vec([0, 0, 0]).setComponent(other, t * step),
-          b = a.clone()
+        a.set(0, 0, 0).setComponent(other, t * step)
+        b.copy(a)
         a.setComponent(axis, center[axis] - n * step)
         b.setComponent(axis, center[axis] + n * step)
         if (isP) {
@@ -162,12 +179,21 @@ function guide(v) {
           if (da <= limit) a.lerp(b, (limit - da) / (db - da))
           else if (db <= limit) b.lerp(a, (limit - db) / (da - db))
         }
-        const p = project(a),
-          q = project(b)
-        if (t) line(p, q, t % 5 ? '#858ba129' : '#969bb644', 0.9)
-        else line(p, q, colors[axis] + 'a8', 1.25)
+        project(a)
+        project(b)
+        const path = !t ? axisLine : t % 5 ? minor : major
+        path.moveTo(a.x, a.y)
+        path.lineTo(b.x, b.y)
       }
+      ctx.lineWidth = 1.25
+      ctx.strokeStyle = colors[axis] + 'a8'
+      ctx.stroke(axisLine)
     }
+    ctx.lineWidth = 0.9
+    ctx.strokeStyle = palette.line + '27'
+    ctx.stroke(minor)
+    ctx.strokeStyle = palette.line + '46'
+    ctx.stroke(major)
     if (isP) {
       const fade = ctx.createLinearGradient(0, 0, 0, h)
       fade.addColorStop(0, '#0000')
@@ -179,20 +205,26 @@ function guide(v) {
       ctx.fillRect(0, 0, w, h)
       ctx.globalCompositeOperation = 'source-over'
     }
-    const p = project(new T.Vector3())
-    if (p[2] < 1) {
+    project(a.set(0, 0, 0))
+    if (a.z < 1) {
       ctx.beginPath()
-      ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI)
-      ctx.fillStyle = '#24252f'
+      ctx.arc(a.x, a.y, 4, 0, 2 * Math.PI)
+      ctx.fillStyle = palette.surface
       ctx.fill()
-      ctx.strokeStyle = '#e3e3ed'
+      ctx.strokeStyle = palette.ink
       ctx.lineWidth = 1.2
       ctx.stroke()
     }
   }
   if (!axes || h < 140 || w < 185) return
-  const len = isP ? 29 : 22,
-    origin = [w - len - 24, len + 22]
+  const len = isP ? 29 : 22
+  const top = v.el.offsetTop
+  const inset =
+    v.el.offsetLeft + w - 2 * len - 36 < controlsBox.right
+      ? Math.max(0, controlsBox.bottom - top)
+      : 0
+  if (h < inset + 2 * len + 78) return
+  const origin = [w - len - 24, inset + len + 22]
   const dirs = [0, 1, 2]
     .map((i) => ({
       i,
@@ -217,12 +249,12 @@ function guide(v) {
     line(origin, p, colors[i], 1.7)
     dot(p, isP ? 9 : 7.5, colors[i])
     ctx.font = 'bold 10px sans-serif'
-    ctx.fillStyle = '#16171d'
+    ctx.fillStyle = theme.light ? '#ffffff' : '#151515'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText('XYZ'[i], p[0], p[1] + 0.5)
   }
-  dot(origin, 3, '#cccddd')
+  dot(origin, 3, palette.ink)
 }
 const specs = [
   ['perspective', [7, 5.5, 9]],
@@ -385,8 +417,7 @@ function copyView(x, y, w, h, width = 360) {
   c.width = width
   c.height = width * 0.6
   const ctx = c.getContext('2d')
-  ctx.fillStyle = '#1b1c25'
-  ctx.fillRect(0, 0, c.width, c.height)
+  // Keep the backdrop transparent so saved previews follow the viewing theme.
   const scale = Math.min(c.width / w, c.height / h)
   ctx.drawImage(
     renderer.domElement,
@@ -421,12 +452,14 @@ function renderViews() {
     camera.updateMatrixWorld()
     playback.terrainView(v)
     guide(v)
+    const x = el.offsetLeft,
+      y = el.offsetTop
     // Three r188 uses the upper left on both WebGPU and WebGL2.
-    renderer.setViewport(el.offsetLeft, el.offsetTop, w, h)
-    renderer.setScissor(el.offsetLeft, el.offsetTop, w, h)
+    renderer.setViewport(x, y, w, h)
+    renderer.setScissor(x, y, w, h)
     playback.onion(renderer, scene, camera)
     drawView(renderer, scene, world, v, updatedWires)
-    playback.drawDebug(camera, el.offsetLeft, el.offsetTop, w, h)
+    playback.drawDebug(camera, x, y, w, h)
   }
 }
 export function invalidate() {
@@ -572,6 +605,9 @@ function studioMap() {
 }
 
 export async function setup(capture) {
+  setupTheme(invalidate)
+  controlsBox = toolbar.getBoundingClientRect()
+  new ResizeObserver(measureControls).observe(toolbar)
   specs.forEach(([key, home], i) => {
     const el = document.createElement('section')
     el.setAttribute('aria-label', key)

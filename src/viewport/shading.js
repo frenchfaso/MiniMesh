@@ -1,3 +1,4 @@
+import { theme } from './theme.js'
 import { channel } from './channels.js'
 import * as T from 'three/webgpu'
 
@@ -125,13 +126,13 @@ const clay = [false, true].map(
     }),
 )
 const ink = new T.LineBasicMaterial({
-  color: 0x100e20,
+  color: 0x111111,
   transparent: true,
   opacity: 0.62,
   depthWrite: false,
 })
 const lightInk = new T.LineBasicMaterial({
-  color: 0xe1dbff,
+  color: 0xeeeeee,
   transparent: true,
   opacity: 0.52,
   depthWrite: false,
@@ -158,19 +159,19 @@ export function drawView(renderer, scene, world, v, updatedWires) {
     return renderer.render(scene, v.camera)
   if (onlyLines) {
     v.wireframe ??= new T.LineBasicMaterial({
-      color: 0xc2b1ff,
       transparent: true,
       depthWrite: false,
     })
+    v.wireframe.color.set(theme.palette.ink)
     v.wireframe.opacity = opacity
   } else if (mode === 'xray') {
     v.xray ??= new T.MeshStandardMaterial({
-      color: 0xb6b1e6,
       roughness: 0.52,
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,
     })
+    v.xray.color.set(theme.light ? 0x686868 : 0xbababa)
     v.xray.opacity = opacity
   }
   const meshes = []

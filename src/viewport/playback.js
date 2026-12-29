@@ -1,3 +1,4 @@
+import { theme } from './theme.js'
 import { createPlayMode } from './play-mode.js'
 import { Box3, Vector3, MeshBasicMaterial, DoubleSide } from 'three/webgpu'
 import { check, finite, record, round } from '../animation/schema.js'
@@ -340,14 +341,14 @@ export function createPlayback(stage, views, invalidate) {
         renderer.setScissor(x, y, w, h)
         drawView(renderer, scene, world, { ...view, camera: cam })
         drawDebug(cam, x, y, w, h)
-        ctx.strokeStyle = '#ffffff1c'
+        ctx.strokeStyle = theme.palette.edge
         ctx.lineWidth = 1
         ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
-        ctx.fillStyle = '#cec7ef'
+        ctx.fillStyle = theme.palette.ink
         ctx.font = '12px ui-monospace, monospace'
         ctx.fillText(t.toFixed(3) + 's', x + 9, y + h - 10)
       }
-      ctx.fillStyle = '#eeeaff'
+      ctx.fillStyle = theme.palette.logo
       ctx.font = '600 13px system-ui'
       ctx.fillText(clip.name + '  ·  ' + view.name, width * 0.55, 31)
     } finally {

@@ -15,7 +15,7 @@ export function createPlayMode({
 }) {
   const toggle = document.querySelector('#controller')
   const label = document.querySelector('#playing')
-  const help = document.querySelector('dialog')
+  const help = document.querySelector('#keys')
   const trust = scriptTrust(graph)
   const held = new Set(),
     taps = new Set()
@@ -119,14 +119,7 @@ export function createPlayMode({
     const down = !!pad?.buttons[9]?.pressed
     const rising = down && !previousStart
     previousStart = down
-    if (
-      rising &&
-      !help.open &&
-      !trust?.dialog.open &&
-      !document.querySelector('#inspect')?.open &&
-      document.hasFocus()
-    )
-      toggleMode()
+    if (rising && !document.querySelector('dialog[open]') && document.hasFocus()) toggleMode()
   }
   // Wait for Start only while a supported pad and playable scene exist.
   function watch() {
@@ -188,9 +181,7 @@ export function createPlayMode({
     (e) => {
       if (
         toggle.hidden ||
-        help.open ||
-        trust?.dialog.open ||
-        document.querySelector('#inspect')?.open ||
+        document.querySelector('dialog[open]') ||
         e.defaultPrevented ||
         e.metaKey ||
         e.ctrlKey ||

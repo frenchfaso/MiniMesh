@@ -13,7 +13,7 @@ import { createPlayMode } from '../src/viewport/play-mode.js'
 test('gamepad Start, sticks, action, disconnection, remap and exit restore scene and camera', (t) => {
   const frames = []
   const elements = Object.fromEntries(
-    ['#controller', '#playing', 'dialog'].map((key) => [
+    ['#controller', '#playing', '#keys'].map((key) => [
       key,
       Object.assign(new EventTarget(), { setAttribute() {} }),
     ]),
@@ -81,6 +81,15 @@ test('gamepad Start, sticks, action, disconnection, remap and exit restore scene
     clock += 50
     mode.tick()
   }
+  // Start pressed in a modal must not leak into Play, even if held on close.
+  elements['dialog[open]'] = {}
+  pad.buttons[9].pressed = true
+  frames.shift()()
+  delete elements['dialog[open]']
+  frames.shift()()
+  assert.equal(layout, 'quad')
+  pad.buttons[9].pressed = false
+  frames.shift()()
   pad.buttons[9].pressed = true
   frames.shift()()
   tick()

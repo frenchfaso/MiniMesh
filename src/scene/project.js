@@ -118,6 +118,7 @@ export function editProject(state, edits, indices) {
         indices.slice(i, j),
         model.motion,
         sheets,
+        last,
       )
       if (commands.some((c) => c[0] === 'clear')) {
         active = undefined

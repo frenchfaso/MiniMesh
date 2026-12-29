@@ -393,10 +393,13 @@ test('dot follows the last edit across project commands only within its batch an
     ['sub', '.', 1],
     ['atlas', 'sheet', './sheet.png'],
     ['mat', 'red', '#ff0000'],
+    ['atlas', 'second', './second.png'],
     ['paint', '.', 'red'],
   ])
   assert.equal(first.items[0].sub, 1)
   assert.equal(first.items[0].mat, 'red')
+  assert.equal(first.items[1].mat, undefined)
+  assert.deepEqual(edit(first.recipe).items, first.items)
   const next = edit(
     [
       ['scale', '.', 2],

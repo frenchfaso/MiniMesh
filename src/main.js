@@ -75,7 +75,9 @@ const history = createHistory(rebuild)
 
 async function exportModel(binaryFormat, settings, file = false) {
   if (history.state.nodes?.size)
-    throw Error('Export a model scene as glTF or save the complete project as recipe')
+    throw Error(
+      'Use minimesh or recipe for a level. For GLB/glTF query tree and switch to the model with scene. See help export',
+    )
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
   const imported = importedModel()
   if (imported) {

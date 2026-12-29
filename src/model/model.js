@@ -57,7 +57,15 @@ function cage({ vertices, faces, flow, shape }) {
     )
   return { vertices: vertices.slice(), faces: faces.slice(), ...(flow && { flow }) }
 }
-export function apply(state, input, materials = new Map(), indices, previousMotion = [], sheets) {
+export function apply(
+  state,
+  input,
+  materials = new Map(),
+  indices,
+  previousMotion = [],
+  sheets,
+  last = state.at(-1)?.id,
+) {
   let motion = previousMotion.slice()
   const palette = new Map(materials)
   const commands = Array.isArray(input?.[0]) ? input : [input]
@@ -66,7 +74,6 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
   const items = state.map((o) => ({ ...o }))
   const shared = new Set(items)
   const byId = new Map(items.map((o) => [o.id, o]))
-  let last = items.at(-1)?.id
   const get = (id) => {
     const obj = byId.get(id)
     check(obj, 'Unknown id ' + id)

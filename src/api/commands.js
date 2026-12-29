@@ -1,8 +1,11 @@
 import { stations } from '../animation/gym.js'
 import { animationGroups, playbackOps, playbackCommands, isMotion } from '../animation/schema.js'
+import { catalog } from '../scene/nodes.js'
+import { terrainMaps } from '../terrain/schema.js'
 // Tuple signatures power both validation and compact, on-demand agent help.
 // Each trailing argument marked with ? is optional.
 export const shapes = ['sphere', 'box', 'capsule', 'cylinder', 'cone', 'torus']
+export const formats = ['glb', 'gltf', 'recipe', 'minimesh']
 const groups = {
   meta: [
     'shape id P? S? blend? sign? R? group?',
@@ -108,26 +111,42 @@ for (const [topic, rows] of Object.entries({
 })) {
   for (const signature of rows) {
     const [op, ...fields] = signature.split(' ')
-    queries.set(op, { topic, signature, fields: fields.map((k) => k.replace(/\?$/, '')) })
+    queries.set(op, {
+      topic,
+      signature,
+      fields: fields.map((k) => k.replace(/\?$/, '')),
+      required: fields.filter((k) => !k.endsWith('?')),
+    })
   }
 }
-const topicsByOp = {
-  controller: 'controller',
-  pbr: 'pbr',
-  image: 'textures',
-  files: 'library',
-  source: 'library',
-}
+const topicsByOp = new Map([
+  ['controller', 'controller'],
+  ['pbr', 'pbr'],
+  ['image', 'textures'],
+  ['files', 'library'],
+  ['source', 'library'],
+])
 const specs = new Map()
+const index = new Map()
 for (const [topic, entries] of Object.entries(groups)) {
   for (const signature of entries) {
     const parts = signature.split(' ')
     const min = parts.filter((p) => !p.endsWith('?')).length
     for (const op of parts[0] === 'shape' ? shapes : [parts[0]]) {
+      const preview = topic === 'preview' || playbackOps.has(op)
+      const display = (topic === 'view' || topic === 'refs') && op !== 'frame'
+      const tool = preview || display || op === 'frame' ? 'mm_view' : 'mm_exec'
+      const guide = topicsByOp.get(op) ?? (topic === 'preview' ? 'view' : topic)
+      const alone = topic === 'library' || topic === 'recovery'
+      const key = tool + ' ' + guide + (alone ? ' (alone)' : '')
+      if (!index.has(key)) index.set(key, new Set())
+      index.get(key).add(signature)
       specs.set(op, {
-        topic: topic === 'preview' ? 'view' : topic,
-        preview: topic === 'preview' || playbackOps.has(op),
-        display: (topic === 'view' || topic === 'refs') && op !== 'frame',
+        guide,
+        alone,
+        tool,
+        preview,
+        display,
         signature: [op, ...parts.slice(1)].join(' '),
         min,
         max: parts.length,
@@ -136,51 +155,81 @@ for (const [topic, entries] of Object.entries(groups)) {
   }
 }
 
-function operationHelp(id) {
+const { base, controllers } = catalog()
+const components = new Set([...base, ...controllers])
+// These are settings or formats, never standalone tuples.
+function relatedHelp(op) {
+  if (formats.includes(op)) return 'mm_export {"format":"' + op + '"} (export)'
+  if (components.has(op)) return 'mm_query {"op":"nodes","id":"' + op + '"} (nodes)'
+  if (terrainMaps.includes(op))
+    return 'mm_exec ["add","land","terrain",{"heightmap":"@hills","splatmap":"@zones"}] (terrain_maps, either or both)'
+  if (op === 'heightMap') return 'mm_exec ["mat","coat",{"heightMap":"@texture"}] (textures)'
+  if (op === 'proportional') return 'mm_exec ' + specs.get('edit').signature + ' (mesh)'
+}
+
+function operationHelp(id, sections) {
   const ops = new Set(typeof id === 'string' ? id.split(/[\s,]+/).filter(Boolean) : [])
   if (!ops.size || ops.size > 12) throw Error('Use 1–12 operation names, e.g. id:"mesh ex sub"')
   const rows = []
   for (const op of ops) {
     const spec = specs.get(op)
     const query = queries.get(op)
-    if (!spec && !query)
+    const related = relatedHelp(op)
+    if (!spec && !query && !related) {
+      if (sections?.has(op)) {
+        rows.push('mm_query {"op":"help","topic":"' + op + '"}')
+        continue
+      }
       throw Error('Unknown operation ' + op.slice(0, 60) + '. Use op start for the map')
+    }
     if (spec) {
-      const tool = spec.preview || spec.display || op === 'frame' ? 'mm_view' : 'mm_exec'
-      const note = ['library', 'recovery'].includes(spec.topic)
+      const note = spec.alone
         ? ', alone'
         : op === 'frame'
           ? ', or last in mm_exec'
           : op === 'source'
             ? ', replay only'
             : ''
-      rows.push(tool + ' ' + spec.signature + ' (' + (topicsByOp[op] ?? spec.topic) + note + ')')
+      rows.push(spec.tool + ' ' + spec.signature + ' (' + spec.guide + note + ')')
     }
     if (query) rows.push('mm_query ' + query.signature + ' (' + query.topic + ')')
+    if (related) rows.push(related)
   }
-  return rows.join('\n')
+  return [...new Set(rows)].join('\n')
+}
+
+export function queryHint(op) {
+  if (specs.has(op)) return operationHelp(op)
+  return relatedHelp(op) ?? 'Use {"op":"start"} for the map'
 }
 
 const commandHelp = [
-  'mm_exec takes {"commands":[["mesh","m","box"],["frame"]]}. One line per tuple. ? means optional. Use null to skip P, S or R.',
+  'mm_exec / mm_view take {"commands":[[...]]}. ? optional. Skip slots with null. Use explicit IDs for motion.',
   'P = XYZ position, S = scale (scalar or XYZ), R = XYZ degrees. "." = last object in this batch.',
   'shape = ' + shapes.join(' | '),
-  ...Object.entries(groups).map(([topic, entries]) => topic + '\n' + entries.join('\n')),
-  'mm_view: preview, playback, refs and view. Other groups: mm_exec. Put frame last in mm_exec. Run library and recovery commands alone. Use explicit IDs for motion.',
+  ...Array.from(index, ([key, entries]) => key + '\n' + [...entries].join('\n')),
+  'Put frame last in mm_exec. source is replay only. For a guide use mm_query with op help and topic.',
   'controller gym accepts true, false or a station (' +
     Object.keys(stations).join(', ') +
     '). See help controller.',
+  'mm_query named fields, e.g. {"op":"stats","top":3}\n' +
+    [...queries.values()].map((q) => q.signature).join('\n'),
+  'mm_export format (' +
+    formats.join(' | ') +
+    ') name? async? compact? triangles? lods? textures? density? (export)',
 ].join('\n\n')
 
 export function commandError(index, tuple, reason) {
   const op = tuple[0]
   const spec = specs.get(op)
-  const topic = op === 'add' && tuple[2] === 'terrain' ? 'terrain' : (topicsByOp[op] ?? spec?.topic)
+  let topic = spec?.guide
+  if (op === 'add' && tuple[2] === 'terrain')
+    topic = terrainMaps.some((k) => tuple[3]?.[k] !== undefined) ? 'terrain_maps' : 'terrain'
   const hint = spec
     ? spec.signature + ' (help: ' + topic + ')'
     : queries.has(op)
       ? operationHelp(op)
-      : 'help: commands'
+      : (relatedHelp(op) ?? 'help: commands')
   return Error('#' + (index + 1) + ' ' + op + ' — ' + reason + '. ' + hint)
 }
 
@@ -205,23 +254,22 @@ export async function previewBatch(commands, run) {
 }
 
 export function checkBatch(commands, viewOnly = false) {
+  const example = viewOnly ? '[["view","quad"]]' : '[["sphere","body"],["frame"]]'
   if (!Array.isArray(commands) || !commands.length)
-    throw Error('Expected {"commands":[["sphere","body"],["frame"]]}')
+    throw Error('Expected {"commands":' + example + '}')
   for (const [i, c] of commands.entries()) {
     if (!Array.isArray(c) || typeof c[0] !== 'string')
-      throw Error('#' + (i + 1) + ' Expected a tuple inside commands, e.g. [["sphere","body"]]')
+      throw Error('#' + (i + 1) + ' Expected a tuple inside commands, e.g. ' + example)
     const op = c[0]
     const spec = specs.get(op)
     const fail = (reason) => {
       throw commandError(i, c, reason)
     }
     if (!spec) fail(queries.has(op) ? 'Use mm_query' : 'Unknown command')
-    if (viewOnly && !['view', 'refs', 'playback'].includes(spec.topic))
-      fail('Use mm_exec for modeling')
+    if (viewOnly && spec.tool !== 'mm_view') fail('Use mm_exec for modeling')
     if (spec.preview && !viewOnly) fail('Use mm_view')
-    if (spec.topic === 'library' && commands.length !== 1) fail('Run alone')
-    if (spec.topic === 'recovery') {
-      if (commands.length !== 1) fail('Run alone')
+    if (spec.alone && commands.length !== 1) fail('Run alone')
+    if (spec.guide === 'recovery') {
       if (c.length > 1 && (!Number.isInteger(c[1]) || c[1] < 1))
         fail('Expected a positive step count')
     }
@@ -262,9 +310,13 @@ export function createHelp(guide) {
     if (id !== undefined) {
       if (!['start', 'commands'].includes(topic))
         throw Error('Use topic for a guide or id for signatures')
-      return operationHelp(id)
+      return operationHelp(id, sections)
     }
-    if (!sections.has(topic)) throw Error('Unknown help topic. Choose ' + topics.join(', '))
+    if (!sections.has(topic)) {
+      if (specs.has(topic) || queries.has(topic) || relatedHelp(topic))
+        throw Error('Unknown help topic. Use {"op":"help","id":"' + topic + '"}')
+      throw Error('Unknown help topic. Use {"op":"start"} or topic techniques for workflows')
+    }
     return sections.get(topic)
   }
   function start(status, items, clips) {

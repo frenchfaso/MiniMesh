@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createHelp, previewBatch } from '../src/api/commands.js'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { catalog } from '../src/scene/nodes.js'
+import { editProject } from '../src/scene/project.js'
+import { createHistory } from '../src/model/history.js'
+import { createHelp, previewBatch, queries, shapes } from '../src/api/commands.js'
 import { apply, inspect } from '../src/model/model.js'
 import { registerWebMCP, toolsFor } from '../src/api/webmcp.js'
 
@@ -20,48 +25,10 @@ test('gamepad diagnostics use the read-only dispatcher without a scene', async (
 test('help topics match the agent guide and return just the requested section', async () => {
   const { mm_query: q } = tools()
   const topics = q.inputSchema.properties.topic.enum
-  assert.deepEqual(topics, [
-    'start',
-    'recovery',
-    'techniques',
-    'character',
-    'robot',
-    'profiles',
-    'organic',
-    'hard_surface',
-    'subdivision',
-    'basics',
-    'stats',
-    'meta',
-    'mesh',
-    'transform',
-    'materials',
-    'pbr',
-    'map_generation',
-    'textures',
-    'view',
-    'refs',
-    'animation',
-    'rig',
-    'poses',
-    'ik',
-    'constraints',
-    'deformation',
-    'motion',
-    'retarget',
-    'diagnostics',
-    'playback',
-    'scenes',
-    'terrain',
-    'terrain_maps',
-    'library',
-    'nodes',
-    'controller',
-    'examples',
-    'export',
-    'fallback',
-    'commands',
-  ])
+  const index = guide.split('## Start')[0]
+  const targets = [...index.matchAll(/\]\(#(\w+)\)/g)].map((m) => m[1])
+  assert.deepEqual(targets.sort(), topics.filter((t) => t !== 'commands').sort())
+  assert.equal(guide.match(/^## /gm).length, targets.length)
   for (const topic of topics) {
     const body = await q.execute({ op: 'help', topic })
     assert.ok(body.length > 50)
@@ -76,6 +43,9 @@ test('modeling tools point to techniques and every suggested topic is reachable'
   const { mm_exec, mm_query } = tools()
   for (const t of [mm_exec, mm_query]) assert.match(t.description, /techniques/)
   const index = await mm_query.execute({ op: 'help', topic: 'techniques' })
+  const map = await mm_query.execute({ op: 'help' })
+  for (const topic of mm_query.inputSchema.properties.topic.enum)
+    assert.match(map + '\n' + index, new RegExp('\\b' + topic + '\\b'))
   const topics = [...index.matchAll(/\| `(\w+)` \|$/gm)].map((m) => m[1])
   assert.ok(topics.includes('subdivision'))
   for (const topic of topics) assert.ok(await mm_query.execute({ op: 'help', topic }))
@@ -458,14 +428,34 @@ test('dense cages return counts by default and preserve edit indices in targeted
   }
 })
 test('every JSON batch in the guide passes the advertised WebMCP entry point', async () => {
-  const api = tools(() => 'ok')
   for (const section of guide.split(/^## /m)) {
     const topic = section.split('\n')[0]
     for (const [, body] of section.matchAll(/```json\n([\s\S]+?)\n```/g)) {
-      const tool = topic === 'Refs' ? api.mm_view : api.mm_exec
-      await tool.execute(JSON.parse(body))
+      const input = JSON.parse(body)
+      if (topic === 'Refs') {
+        await tools((rows) => assert.deepEqual(rows, input.commands)).mm_view.execute(input)
+        continue
+      }
+      // Supply the documented prerequisites. Bitmap decoding and rendering run separately.
+      const api = tools((rows) => {
+        const edits = rows.filter(([op]) => op !== 'frame')
+        if (['PBR', 'Textures'].includes(topic)) edits.unshift(['mesh', 'shell', 'box'])
+        if (topic === 'Scenes') edits.unshift(['mesh', 'hero', 'box'], ['clip', 'Idle', 1])
+        const replay = (commands) =>
+          editProject(
+            createHistory(() => 0).state,
+            commands,
+            commands.map((_, i) => i),
+          )
+        const state = replay(edits)
+        const restored = replay(state.recipe)
+        assert.deepEqual(restored.items, state.items, topic)
+        assert.deepEqual(restored.scenes, state.scenes, topic)
+      })
+      await api.mm_exec.execute(input)
     }
   }
+  const api = tools()
   assert.throws(() => api.mm_exec.execute({ commands: [['pbr', 'paint']] }), /help: pbr/)
 })
 
@@ -518,4 +508,76 @@ test('even small embedded models stay out of default recipe responses', async ()
   assert.equal(result.tuples, 1)
   assert.doesNotMatch(JSON.stringify(result), /base64/)
   assert.deepEqual(await q.execute({ op: 'recipe', inline: true }), recipe)
+})
+
+test('all signatures route to a registered tool and a reachable guide', async () => {
+  const api = tools()
+  const lookup = (id) => api.mm_query.execute({ op: 'help', id })
+  const help = createHelp(guide)
+  for (const section of help.read('commands').split('\n\n')) {
+    const [heading, ...lines] = section.split('\n')
+    const tool = heading.split(' ')[0]
+    for (const line of lines) {
+      const name = line.split(' ')[0]
+      for (const op of name === 'shape' ? shapes : [name]) {
+        const signature = line.replace(/^shape /, op + ' ')
+        const rows = (await lookup(op)).split('\n')
+        const row = rows.find((r) => r.startsWith(tool + ' ' + signature + ' ('))
+        assert.ok(api[tool] && row, tool + ' ' + signature)
+        assert.ok(help.topics.includes(row.match(/\((\w+)/)[1]), row)
+      }
+    }
+  }
+  for (const topic of help.topics) {
+    assert.ok(await lookup(topic))
+    const { mm_query } = tools(() => ({ n: 1 }))
+    assert.deepEqual(await mm_query.execute({ op: 'start', topic }), {
+      n: 1,
+      guide: help.read(topic),
+    })
+  }
+  for (const format of api.mm_export.inputSchema.properties.format.enum)
+    assert.ok((await lookup(format)).includes('mm_export ' + JSON.stringify({ format })))
+  const { base, controllers } = catalog()
+  for (const id of [...base, ...controllers]) {
+    assert.ok((await lookup(id)).includes(JSON.stringify({ op: 'nodes', id })))
+    assert.equal(catalog(id).use[2], id)
+  }
+  assert.match(
+    await lookup('heightmap splatmap heightMap'),
+    /heightmap.*splatmap.*terrain_maps.*\n.*heightMap.*textures/,
+  )
+  assert.equal(await lookup('proportional edit'), await lookup('edit'))
+  const cli = fileURLToPath(new URL('../mm', import.meta.url))
+  const offline = (...args) =>
+    execFileSync(process.execPath, [cli, 'help', ...args], { encoding: 'utf8' }).trim()
+  assert.equal(offline('--id', 'edit', 'get'), await lookup('edit get'))
+  assert.equal(offline('mesh'), help.read('mesh'))
+})
+
+test('required query fields and tool boundaries hold even without host validation', async () => {
+  const { mm_query: q, mm_export: x, mm_view: v, mm_exec: e } = tools()
+  for (const [op, spec] of queries) {
+    if (spec.required.length && op !== 'batch') {
+      await assert.rejects(q.execute({ op }), new RegExp('Use ' + op + ' '))
+      await assert.rejects(
+        q.execute({ op: 'batch', queries: [{ op: 'help' }, { op }] }),
+        /#2 .*Use /,
+      )
+    }
+  }
+  await assert.rejects(q.execute({ op: 'pose', time: 0.2 }), /Specify clip/)
+  await assert.rejects(
+    q.execute({ op: 'batch', queries: [{ op: 'recipe', inline: 'false' }] }),
+    /#1 .*boolean inline/,
+  )
+  await assert.rejects(q.execute({ op: 'mesh' }), /mm_exec mesh/)
+  await assert.rejects(q.execute({ op: 'controller' }), /mm_view controller/)
+  await assert.rejects(q.execute({ op: 'glb' }), /mm_export/)
+  await assert.rejects(q.execute({ op: 'help', topic: 'edit' }), /"id":"edit"/)
+  assert.throws(() => v.execute({ commands: [] }), /view.*quad/)
+  assert.throws(() => e.execute({ commands: [['clear']], async: 'false' }), /boolean async/)
+  assert.throws(() => e.execute({ commands: [['clear']], dryRun: true }), /Unexpected dryRun/)
+  assert.throws(() => x.execute({ format: 'glb', lod: 2 }), /Unexpected lod.*lods/)
+  assert.throws(() => e.execute({ commands: [['heightmap', 'hill']] }), /add.*terrain_maps/)
 })

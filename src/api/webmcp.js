@@ -1,7 +1,7 @@
 import { kinds } from '../assets/library.js'
 import { jobs } from './jobs.js'
 import { assetOptions, maxLevels } from '../assets/options.js'
-import { checkBatch, createHelp, isDisplay, queries } from './commands.js'
+import { checkBatch, createHelp, formats, isDisplay, queries, queryHint } from './commands.js'
 
 const background = {
   type: 'boolean',
@@ -19,7 +19,24 @@ function tool(name, description, properties, required, execute) {
     name,
     description,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
-    execute,
+    execute(input) {
+      // Some registries forward unchecked JSON. Fail before any side effects.
+      if (name !== 'mm_query') {
+        for (const [key, value] of Object.entries(input ?? {})) {
+          if (!Object.hasOwn(properties, key))
+            throw Error(
+              'Unexpected ' + key + '. Use ' + name + ' with ' + Object.keys(properties).join(', '),
+            )
+          if (
+            properties[key].type === 'boolean' &&
+            value !== undefined &&
+            typeof value !== 'boolean'
+          )
+            throw Error('Expected boolean ' + key)
+        }
+      }
+      return execute(input ?? {})
+    },
   }
 }
 
@@ -36,7 +53,7 @@ async function exportFile(
   save,
   { format, name = 'MiniMesh', triangles, lods, textures, density, compact },
 ) {
-  if (!['glb', 'gltf', 'recipe', 'minimesh'].includes(format)) throw Error('Unknown format')
+  if (!formats.includes(format)) throw Error('Expected format ' + formats.join(', '))
   if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(name))
     throw Error('Use a filename stem with letters, digits, _ or -')
   const file = name + '.' + (format === 'recipe' ? 'json' : format)
@@ -97,10 +114,25 @@ export function toolsFor(run, guide, save = download, painted) {
   const help = createHelp(guide)
   async function query(input) {
     const spec = queries.get(input?.op)
-    if (!spec || input.op === 'batch') throw Error('Unknown query. Use op start for the map')
+    if (!spec) throw Error('Unknown query. ' + queryHint(input?.op))
+    if (input.op === 'batch') throw Error('Unknown query in batch. Use a single flat list of reads')
+    const fail = (reason) => {
+      throw Error(reason + '. Use ' + spec.signature + ' (help: ' + spec.topic + ')')
+    }
     const extra = Object.keys(input).find((key) => key !== 'op' && !spec.fields.includes(key))
-    if (extra)
-      throw Error('Unexpected ' + extra + '. Use ' + spec.signature + ' (help: ' + spec.topic + ')')
+    if (extra !== undefined) fail('Unexpected ' + extra)
+    if (input.op === 'components' && !input.id) fail('Expected node path in id. Query tree first')
+    for (const field of spec.required) if (input[field] == null) fail('Missing ' + field)
+    if (input.op !== 'help') {
+      for (const field of ['id', 'clip'])
+        if (
+          input[field] !== undefined &&
+          (typeof input[field] !== 'string' || !input[field].trim())
+        )
+          fail('Expected non-empty ' + field)
+    }
+    if (input.inline !== undefined && typeof input.inline !== 'boolean')
+      fail('Expected boolean inline')
     const {
       op,
       id,
@@ -121,22 +153,19 @@ export function toolsFor(run, guide, save = download, painted) {
       from,
       to,
     } = input
-    if (op === 'status' && tasks.status()) {
+    if (op === 'status') {
       const job = tasks.status()
-      if (job.state === 'running') return job
-      return { ...(await run('status')), ...job }
+      if (!job) return run(op)
+      return job.state === 'running' ? job : { ...(await run(op)), ...job }
     }
+    if (op === 'pose' && time !== undefined && !clip) fail('Specify clip when sampling time')
     if (op === 'assets')
       return run(
         kind === undefined && offset === undefined ? ['assets', id] : ['assets', id, kind, offset],
       )
-    if (op === 'terrain') return run([op, id])
+    if (['terrain', 'nodes', 'tree', 'components', 'materials'].includes(op)) return run([op, id])
     if (op === 'ground') return run([op, points])
     if (op === 'ray' || op === 'route') return run([op, from, to])
-    if (op === 'components' && (typeof id !== 'string' || !id))
-      throw Error('Expected node path in id. Query tree first')
-    if (op === 'nodes' || op === 'tree' || op === 'components') return run([op, id])
-    if (op === 'playback' || op === 'gamepads') return run(op)
     if (['animation', 'rig', 'pose', 'weights', 'diagnostics'].includes(op))
       return run([op, { id, ids, clip, time, feet, floor, threshold, samples }])
     if (op === 'start') {
@@ -144,21 +173,18 @@ export function toolsFor(run, guide, save = download, painted) {
       return { ...(await run('start')), guide: section }
     }
     if (op === 'help') return help.read(topic, id)
-    if (op === 'images' || op === 'check') return run(op)
-    if (op === 'materials') return run(['materials', id])
     if (op === 'stats') {
       if (rest !== undefined && typeof rest !== 'boolean') throw Error('Expected boolean rest')
       return run(rest ? ['stats', id, top, true] : ['stats', id, top])
     }
     if (op === 'get') {
-      if (typeof id !== 'string' || !id) throw Error('Expected id')
       if (kind !== undefined && !['vertex', 'edge', 'face'].includes(kind))
-        throw Error('Unknown component kind')
+        fail('Expected kind vertex, edge or face')
       if (
         ids !== undefined &&
         (!kind || !Array.isArray(ids) || !ids.every((i) => Number.isInteger(i) && i >= 0))
       )
-        throw Error('Expected kind and row indices')
+        fail('Expected kind and row indices')
       const request = ['get', id, kind, ids]
       if (kind && !ids && inline !== true) request.push(256)
       return run(request)
@@ -176,7 +202,7 @@ export function toolsFor(run, guide, save = download, painted) {
   return [
     tool(
       'mm_exec',
-      'Atomic edits. Bare shapes fuse, mesh for parts. Reuse @assets. Run save/open/import/undo/redo alone. See techniques. Screenshot after completion.',
+      'Apply one atomic edit batch. Bare shapes fuse, mesh keeps parts separate. Run save/open/import/undo/redo alone. See help topic techniques. Screenshot after completion.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
@@ -193,13 +219,13 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_query',
-      '{"op":"start"} = state + map. Add topic for a guide (techniques for workflows). {"op":"help","id":"mesh bev stats"} = signatures. Batch 1–8 reads via {"op":"batch","queries":[{"op":"list"},{"op":"stats"}]}.',
+      'Read this tab. Begin with {"op":"start"} for state + map. {"op":"help","topic":"techniques"} for workflows, {"op":"help","id":"mesh bev stats"} for signatures. Batch 1–8 reads via op batch + queries.',
       {
         queries: {
           type: 'array',
           minItems: 1,
           maxItems: 8,
-          items: { type: 'object', required: ['op'] },
+          items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] },
         },
         op: choices(...queries.keys()),
         points: {
@@ -226,7 +252,7 @@ export function toolsFor(run, guide, save = download, painted) {
           type: 'string',
           minLength: 1,
           description:
-            'Part, node path, component type or terrain rule. For assets: filter or @name for details.',
+            'Part, node path, component type or terrain rule. Assets filter or @name. Help accepts 1–12 names.',
         },
         inline: { type: 'boolean', description: 'Allow large get or recipe replies.' },
         rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
@@ -260,7 +286,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_view',
-      'Ordered previews, playback and Play Mode. Stage local files via [["files"]] (help library).',
+      'Preview in order. Use play for a clip, controller for Play Mode, files to stage local assets (help library). Earlier steps may persist on failure.',
       {
         commands: tupleList(
           '[["controller"]] for Play Mode or [["shade","all","clay"],["overlay","all",true]].',
@@ -291,7 +317,7 @@ export function toolsFor(run, guide, save = download, painted) {
           additionalProperties: { type: 'number', minimum: 0.25, maximum: 4 },
           description: 'Relative texel density by mesh ID or field group. Requires textures.',
         },
-        format: choices('glb', 'gltf', 'recipe', 'minimesh'),
+        format: choices(...formats),
         textures: {
           type: 'integer',
           enum: [128, 256, 512, 1024, 2048],

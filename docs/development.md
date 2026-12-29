@@ -88,7 +88,7 @@ Use a **recipe** to keep the construction sequence as JSON. A recipe starts with
 
 - `npm test` runs geometry, animation, export round-trip, command, documentation and WebMCP tests.
 - `npm run build` creates a static app in `dist/`. Serve it over HTTPS or loopback HTTP. Only the Vite development server provides the local CLI bridge.
-- `./mm help` prints CLI usage and available guide topics without a running server. The CLI uses a local Unix socket.
+- `./mm help` lists [guide topics](minimesh.md). Use `./mm help --id edit get` for the same signatures as WebMCP. Help works offline. Other CLI commands use a local Unix socket.
 - Keep generated assets and personal recipes in `outputs/` or `work/`. Both directories are ignored by Git.
 
 ## Layout

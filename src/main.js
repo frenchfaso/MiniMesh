@@ -6,6 +6,7 @@ import {
   materialData,
   clipData,
 } from './assets/library.js'
+import { project, projects, useProject } from './assets/projects.js'
 import { resolveAssets } from './assets/resolve.js'
 import { setupLibrary } from './viewport/library.js'
 import { snapshot } from './scene/snapshot.js'
@@ -124,6 +125,7 @@ function encodeGLB(buf) {
 
 function command(msg, assets) {
   const { state } = history
+  if (msg === 'projects') return projects()
   if (msg === 'assets') return listAssets(state)
   if (msg === 'nodes') return catalog()
   if (msg === 'tree') return graphQuery(msg)
@@ -153,6 +155,7 @@ function command(msg, assets) {
       ...history.stats(),
       ...gameAssets.summary(),
       ...history.counts(),
+      project,
       webmcp: webmcp?.api ?? null,
       ...(playback.animation && { clips: playback.animation.clips.size }),
       ...((playback.animation || state.nodes?.size) && { playback: playback.info() }),
@@ -217,7 +220,7 @@ function command(msg, assets) {
     checkBatch([msg], true)
     return playback.command(msg)
   }
-  if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2])
+  if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2], args[3])
   if (['terrain', 'ground', 'route', 'ray'].includes(op)) return terrainQuery(op, ...args)
   if (op === 'nodes') return catalog(args[0])
   if (op === 'tree' || op === 'components') return graphQuery(op, args[0])
@@ -243,6 +246,7 @@ function command(msg, assets) {
   }
   const batch = structuredClone(Array.isArray(op) ? msg : [msg])
   checkBatch(batch)
+  if (batch[0][0] === 'useProject') return useProject(batch[0][1])
   if (batch[0][0] === 'import')
     return import('./assets/import.js').then(async ({ importSelection }) =>
       importSelection(await selection(), batch[0][1] ?? false, modelThumbnail),
@@ -252,6 +256,7 @@ function command(msg, assets) {
     const {
       material,
       clip,
+      ifRev,
       replace = false,
     } = typeof opts === 'boolean' ? { replace: opts } : (opts ?? {})
     if (
@@ -259,10 +264,10 @@ function command(msg, assets) {
       (!opts ||
         typeof opts !== 'object' ||
         Array.isArray(opts) ||
-        Object.keys(opts).some((k) => !['material', 'clip', 'replace'].includes(k)) ||
+        Object.keys(opts).some((k) => !['material', 'clip', 'replace', 'ifRev'].includes(k)) ||
         (material !== undefined && clip !== undefined))
     )
-      throw Error('Expected replace, material or clip')
+      throw Error('Expected ifRev, replace, material or clip')
     const entry =
       material !== undefined
         ? { name, kind: 'material', data: materialData(state, material) }
@@ -282,7 +287,7 @@ function command(msg, assets) {
         entry.size = stats.bounds[1].map((x, i) => +(x - stats.bounds[0][i]).toFixed(4))
       entry.clips = [...(playback.animation?.clips.keys() ?? [])]
     }
-    return storeAssets([entry], replace).then(([row]) => row)
+    return storeAssets([entry], replace, false, ifRev).then(([row]) => row)
   }
   if (batch[0][0] === 'open')
     return readAsset(batch[0][1], state, batch[0][2], batch[0][3]).then((rows) => command(rows))
@@ -373,7 +378,10 @@ async function boot() {
         })
       queued = tail
     }
-    if (Array.isArray(msg) && Array.isArray(msg[0]))
+    if (
+      Array.isArray(msg) &&
+      (Array.isArray(msg[0]) || ['useProject', 'save', 'import'].includes(msg[0]))
+    )
       Promise.resolve(job).then(refreshLibrary, () => {})
     return job
   }

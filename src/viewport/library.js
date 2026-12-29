@@ -1,3 +1,4 @@
+import { watchProjects } from '../assets/projects.js'
 import { thumbnail } from './views.js'
 import { assetFilter, assets } from '../assets/library.js'
 
@@ -88,6 +89,7 @@ export function setupLibrary(history) {
       }
       for (const row of rows.current)
         if (row.name === history.state.active) row.preview = activePreview
+      dialog.querySelector('h2').textContent = rows.project ? 'Assets · ' + rows.project : 'Assets'
       catalog = rows
       render()
     } catch (e) {
@@ -103,8 +105,8 @@ export function setupLibrary(history) {
       saved = catalog.saved.filter(matches)
     list.replaceChildren()
     for (const [title, rows] of [
-      ['In this project', current],
-      ['Saved in this browser', saved],
+      ['In this tab', current],
+      [catalog.project ? 'Project library' : 'Saved in this browser', saved],
     ]) {
       if (!rows.length) continue
       label('strong', title)
@@ -152,5 +154,6 @@ export function setupLibrary(history) {
     e.preventDefault()
     show()
   })
+  watchProjects(refresh)
   return refresh
 }

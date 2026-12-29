@@ -53,6 +53,7 @@ const groups = {
   ],
   export: ['asset optionsOrNull'],
   terrain: ['stamp node key specOrNull', 'scatter node key specOrNull'],
+  projects: ['useProject nameOrNull'],
   library: ['save name optionsOrReplace?', 'open name asScene? mode?', 'import replace?'],
   scenes: [
     'scene name',
@@ -112,7 +113,8 @@ for (const [topic, rows] of Object.entries({
   controller: ['gamepads'],
   nodes: ['nodes id?'],
   terrain: ['terrain id?', 'ground points', 'ray from to', 'route from to'],
-  library: ['assets id? kind? offset?'],
+  projects: ['projects'],
+  library: ['assets id? kind? offset? since?'],
   scenes: ['tree id?', 'components id'],
   export: ['recipe inline?'],
 })) {
@@ -144,7 +146,7 @@ for (const [topic, entries] of Object.entries(groups)) {
       const display = (topic === 'view' || topic === 'refs') && op !== 'frame'
       const tool = preview || display || op === 'frame' ? 'mm_view' : 'mm_exec'
       const guide = topicsByOp.get(op) ?? (topic === 'preview' ? 'view' : topic)
-      const alone = topic === 'library' || topic === 'recovery'
+      const alone = ['library', 'projects', 'recovery'].includes(topic)
       const key = tool + ' ' + guide + (alone ? ' (alone)' : '')
       if (!index.has(key)) index.set(key, new Set())
       index.get(key).add(signature)

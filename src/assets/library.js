@@ -1,41 +1,9 @@
 import { identifier, check } from '../animation/schema.js'
 import { cellPath } from '../surface/sheets.js'
+import { project, transaction } from './projects.js'
 import { maps } from '../model/materials.js'
 
 export const kinds = ['scene', 'model', 'texture', 'material', 'animation']
-let db
-async function transaction(mode, work) {
-  if (!db)
-    db = new Promise((resolve, reject) => {
-      const req = indexedDB.open('minimesh-library', 1)
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore('index')
-        req.result.createObjectStore('recipes')
-      }
-      req.onerror = () => {
-        db = null
-        reject(req.error)
-      }
-      req.onsuccess = () => resolve(req.result)
-    })
-  const connection = await db
-  return new Promise((resolve, reject) => {
-    const tx = connection.transaction(['index', 'recipes'], mode)
-    tx.onabort = () =>
-      reject(
-        tx.error?.name === 'ConstraintError'
-          ? Error('Name in use. Choose another or explicitly replace')
-          : (tx.error ?? Error('Library write failed')),
-      )
-    try {
-      const done = work(tx.objectStore('index'), tx.objectStore('recipes'))
-      tx.oncomplete = () => resolve(done?.())
-    } catch (e) {
-      tx.abort()
-      reject(e)
-    }
-  })
-}
 function nameOf(name) {
   check(
     typeof name === 'string' && name.trim() && name.length <= 64 && !name.trim().startsWith('@'),
@@ -51,8 +19,15 @@ export async function digest(value) {
 }
 // Identical uploads are idempotent. Bitmap and model bytes live once in the
 // existing recipe store under array keys, separate from string asset names.
-export async function storeAssets(entries, replace = false, importing = false) {
+export async function storeAssets(entries, replace = false, importing = false, ifRev) {
   check(typeof replace === 'boolean', 'Expected boolean replace')
+  check(!replace || project === null, 'Named projects require save with {ifRev} or a new name')
+  const guarded = ifRev !== undefined
+  check(
+    !guarded ||
+      (!replace && !importing && entries.length === 1 && Number.isSafeInteger(ifRev) && ifRev >= 0),
+    'Use a non-negative asset ifRev without replace',
+  )
   const blobs = new Map(),
     names = new Set()
   const rows = []
@@ -62,13 +37,38 @@ export async function storeAssets(entries, replace = false, importing = false) {
     names.add(meta.name)
     const payload = await externalize(data, blobs)
     const hash = await digest([meta.kind, payload])
-    rows.push({ meta: { ...meta, hash, updated: Date.now() }, preview, payload })
+    rows.push({ meta: { ...meta, hash }, preview, payload })
   }
-  return transaction('readwrite', (index, recipes) => {
-    // Drop unreachable bitmap/model bytes only when a name is overwritten.
-    if (replace) {
-      const scan = index.getAll()
-      scan.onsuccess = () => {
+  return transaction('readwrite', (index, recipes, abort) => {
+    // The head and all name checks share one serializable transaction.
+    // Allocate a revision per changed name, including multi-file imports.
+    const previous = rows.map(({ meta }) => index.get(meta.name))
+    const scan = replace || guarded ? index.getAll() : null
+    const head = recipes.get(['revision'])
+    head.onsuccess = () => {
+      let rev = head.result ?? 0
+      for (const [i, { meta, preview, payload }] of rows.entries()) {
+        const old = previous[i].result
+        if (importing && old?.hash === meta.hash) {
+          meta.rev = old.rev ?? 0
+          meta.updated = old.updated
+          continue
+        }
+        if (guarded && (!old || (old.rev ?? 0) !== ifRev))
+          return abort(
+            Error('Stale asset ' + meta.name + '. Query assets @' + meta.name + ' and reconcile'),
+          )
+        if (old && !guarded && !replace)
+          return abort(Error('Name in use: ' + meta.name + '. Choose another or check its rev'))
+        meta.rev = ++rev
+        meta.updated = Date.now()
+        index.put({ ...meta, preview, dependencies: payload?.json ? payload.keys : [] }, meta.name)
+        recipes.put(payload, meta.name)
+      }
+      if (rev === (head.result ?? 0)) return
+      recipes.put(rev, ['revision'])
+      for (const [key, value] of blobs) recipes.put(value, ['blob', key])
+      if (scan) {
         const old = new Set(),
           live = new Set(blobs.keys())
         for (const row of scan.result) {
@@ -76,16 +76,6 @@ export async function storeAssets(entries, replace = false, importing = false) {
           for (const key of row.dependencies ?? []) set.add(key)
         }
         for (const key of old) if (!live.has(key)) recipes.delete(['blob', key])
-      }
-    }
-    for (const [key, value] of blobs) recipes.put(value, ['blob', key])
-    for (const { meta, preview, payload } of rows) {
-      const req = index.get(meta.name)
-      req.onsuccess = () => {
-        if (importing && req.result?.hash === meta.hash) return
-        const op = replace ? 'put' : 'add'
-        index[op]({ ...meta, preview, dependencies: payload?.json ? payload.keys : [] }, meta.name)
-        recipes[op](payload, meta.name)
       }
     }
     return () => rows.map(({ meta: { hash, ...m } }) => m)
@@ -209,13 +199,18 @@ export function assetFilter(search, kind) {
   const part = search.trim().toLowerCase().replace(/^@/, '')
   return (row) => (!kind || row.kind === kind) && row.name.toLowerCase().includes(part)
 }
-export async function assets(state, search = '', kind, previews = false, offset = 0) {
+export async function assets(state, search = '', kind, previews = false, offset = 0, since) {
   check(
     typeof search === 'string' &&
       (!kind || kinds.includes(kind)) &&
       Number.isSafeInteger(offset) &&
       offset >= 0,
     'Expected name filter, asset kind and non-negative offset',
+  )
+  const delta = since !== undefined
+  check(
+    !delta || (Number.isSafeInteger(since) && since >= 0 && !offset && !search.startsWith('@')),
+    'Use a non-negative since without offset or @name',
   )
   if (!previews && search.startsWith('@')) {
     const row = await transaction('readonly', (index) => {
@@ -227,24 +222,27 @@ export async function assets(state, search = '', kind, previews = false, offset 
       'Unknown ' + (kind ?? 'asset') + ' ' + search,
     )
     const { preview, hash, dependencies, ...info } = row
-    return { kind: 'scene', ...info }
+    return { kind: 'scene', rev: 0, ...info }
   }
   const match = assetFilter(search, kind)
-  const all = (
-    await transaction('readonly', (index) => {
-      const r = index.getAll()
-      return () => r.result
-    })
+  const [rev, rows] = await transaction('readonly', (index, recipes) => {
+    const head = recipes.get(['revision'])
+    const r =
+      delta && index.indexNames.contains('rev')
+        ? index
+            .index('rev')
+            .getAll(IDBKeyRange.lowerBound(since, true), search || kind ? undefined : 41)
+        : index.getAll()
+    return () => [head.result ?? 0, r.result]
+  })
+  check(
+    !delta || since <= rev,
+    'Revision ahead of this project. Check project or query assets again',
   )
-    .map((row) => ({ kind: 'scene', ...row }))
-    .sort((a, b) => b.updated - a.updated)
-  const current = Array.from(state.scenes ?? [], ([name, def]) => describe(name, def)).filter(match)
-  // The pinned source is represented by its library record. Full internal
-  // scene IDs remain available through tree when editing an instance.
-  const sources = new Set(all.filter((r) => r.hash).map((r) => 'lib_' + r.hash.slice(0, 20)))
-  const visible = current.filter((r) => !sources.has(r.name))
-  const matches = all.filter(match)
-  if (previews) return { current: visible, saved: matches }
+  const all = rows.map((row) => ({ kind: 'scene', rev: 0, ...row }))
+  const matches = all
+    .filter((row) => match(row) && (!delta || row.rev > since))
+    .sort((a, b) => (delta ? a.rev - b.rev : b.rev - a.rev || b.updated - a.updated))
   const saved = matches
     .slice(offset, offset + 40)
     .map(({ name, kind, triangles, size, parts }) => [
@@ -252,7 +250,16 @@ export async function assets(state, search = '', kind, previews = false, offset 
       kind,
       ...(triangles != null ? [triangles, size] : parts != null ? [parts] : []),
     ])
+  if (delta)
+    return matches.length > 40 ? { saved, rev: matches[39].rev, more: true } : { saved, rev }
+  const current = Array.from(state.scenes ?? [], ([name, def]) => describe(name, def)).filter(match)
+  // The pinned source is represented by its library record. Full internal
+  // scene IDs remain available through tree when editing an instance.
+  const sources = new Set(all.filter((r) => r.hash).map((r) => 'lib_' + r.hash.slice(0, 20)))
+  const visible = current.filter((r) => !sources.has(r.name))
+  if (previews) return { current: visible, saved: matches, project }
   return {
+    rev,
     scenes: visible.map((r) => r.name),
     saved,
     ...(offset + 40 < matches.length && { next: offset + 40 }),

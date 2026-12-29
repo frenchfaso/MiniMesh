@@ -150,6 +150,7 @@ export function toolsFor(run, guide, save = download, painted) {
       threshold,
       samples,
       offset,
+      since,
       points,
       from,
       to,
@@ -160,6 +161,11 @@ export function toolsFor(run, guide, save = download, painted) {
       return job.state === 'running' ? job : { ...(await run(op)), ...job }
     }
     if (op === 'pose' && time !== undefined && !clip) fail('Specify clip when sampling time')
+    if (op === 'assets' && since !== undefined) {
+      if (!Number.isSafeInteger(since) || since < 0 || offset !== undefined || id?.startsWith('@'))
+        fail('Expected non-negative since without offset or @name')
+      return run(['assets', id, kind, 0, since])
+    }
     if (op === 'assets')
       return run(
         kind === undefined && offset === undefined ? ['assets', id] : ['assets', id, kind, offset],
@@ -203,7 +209,7 @@ export function toolsFor(run, guide, save = download, painted) {
   return [
     tool(
       'mm_exec',
-      'Apply one atomic edit batch. Bare shapes fuse, mesh keeps parts separate. Run save/open/import/undo/redo alone. See mm_help topic techniques. Screenshot after completion.',
+      'Apply one atomic edit batch. Bare shapes fuse, mesh keeps parts separate. Run useProject/save/open/import/undo/redo alone. See mm_help topic techniques. Screenshot after completion.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
@@ -259,6 +265,11 @@ export function toolsFor(run, guide, save = download, painted) {
         rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
         top: { type: 'integer', minimum: 1, maximum: 256, description: 'Stats by triangles.' },
         kind: choices('vertex', 'edge', 'face', ...kinds),
+        since: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Assets changed after project revision. Continue with returned rev.',
+        },
         offset: { type: 'integer', minimum: 0, description: 'Assets cursor from next.' },
         ids: {
           type: 'array',

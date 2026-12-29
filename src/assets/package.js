@@ -72,7 +72,9 @@ export function importedRecipe(commands, name) {
   for (const row of rows) {
     check(
       !isDisplay(row) &&
-        !['clear', 'save', 'open', 'import', 'undo', 'redo', 'frame'].includes(row[0]),
+        !['clear', 'useProject', 'save', 'open', 'import', 'undo', 'redo', 'frame'].includes(
+          row[0],
+        ),
       'Only model and scene commands in imported recipes',
     )
     const local = (value) => {

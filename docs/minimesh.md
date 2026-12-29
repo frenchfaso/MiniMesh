@@ -10,7 +10,7 @@ Open [MiniMesh](https://frenchfaso.github.io/MiniMesh/) in the integrated browse
 | Finish surfaces | [Materials](#materials) · [PBR](#pbr) · [Map generation](#map_generation) · [Textures](#textures) |
 | Animate | [Clips](#animation) · [Rig](#rig) · [Poses](#poses) · [IK](#ik) · [Constraints](#constraints) · [Deformation](#deformation) · [Motion](#motion) · [Retarget](#retarget) · [Playback](#playback) · [Diagnostics](#diagnostics) |
 | Build and play | [Scenes](#scenes) · [Nodes](#nodes) · [Terrain](#terrain) · [Terrain maps](#terrain_maps) · [Controller](#controller) |
-| Reuse and deliver | [Library and files](#library) · [Export](#export) |
+| Reuse and deliver | [Projects](#projects) · [Library and files](#library) · [Export](#export) |
 
 ## Start
 
@@ -45,6 +45,7 @@ nodes add (thirdPerson firstPerson fly car) | nodes
 controller mm_view controller | gamepads
 terrain stamp scatter | terrain ground ray route
 terrain_maps heightmap splatmap
+projects useProject | projects
 library save open import source(replay) mm_view files | assets
 export asset mm_export(glb gltf recipe minimesh) | recipe
 recovery undo redo
@@ -538,20 +539,31 @@ Use either map or both. Import via `library`. Prefer @texture names or temporary
 
 Related · [terrain](#terrain) · [library](#library)
 
+## Projects
+
+A project is a named browser library. Each tab owns its open scenes, camera and undo history. Share saved assets across tabs on the same origin and browser storage partition. Confirm access with a unique saved asset before splitting work across chats.
+
+1. Query `{"op":"projects"}` for active and available names. Run `mm_exec({"commands":[["useProject","Island"]]})` alone in each tab to create or join. Names are case-sensitive (1–64 characters). Returns project and current rev. Selection persists in this tab across reloads when session storage is available. Use null to return to the original library. Switching keeps the current scene. Start fresh for unrelated work. `project` is texture projection.
+2. Agree on scale, origin and unique asset names. One writer per asset. Save with `[["save","Pine"]]` after visual review. To update, keep the asset rev from save or query `{"op":"assets","id":"@Pine"}` before editing. Send `[["save","Pine",{"ifRev":3}]]`. On conflict inspect the latest asset and reconcile or save under a new name. Named projects reject blind replacement, including file imports.
+3. Coordinator owns the level. Query `{"op":"assets"}` for the library and keep its rev. Query `{"op":"assets","since":3}` for new or changed names. Follow returned rev while more is true, keeping filters fixed. Use this cursor only for the same project and filters. No offset or @ lookup with since. The asset browser refreshes on saves. WebMCP clients query for changes.
+4. Compose in an empty tab with `[["scene","World"],["instance","@Pine","tree"],["frame"]]`. Already placed instances keep their version. Save the level separately. A .minimesh export carries open scenes and dependencies only. For isolated browsers transfer an archive per asset.
+
+Related · [library](#library) · [scenes](#scenes)
+
 ## Library
 
-1. Search first via `mm_query({"op":"assets","kind":"model","id":"pine"})`. Both filters optional. Kinds model, scene, texture, material, animation. Returns project scene names and up to 40 saved [name,kind,triangles?,size?] or [name,kind,partCount]. Pass next as offset. Use id `@pine` for details. Humans browse with B. Viewing previews leaves the editor unchanged.
+1. Search first via `mm_query({"op":"assets","kind":"model","id":"pine"})`. Both filters optional. Kinds model, scene, texture, material, animation. Returns rev, open scene names and up to 40 saved [name,kind,triangles?,size?] or [name,kind,partCount]. Pass next as offset. Use id `@pine` for details. Humans browse with B. Viewing previews leaves the editor unchanged.
 2. Use @name directly in a batch. For example, with pine and bark saved and a named level active, send `[["instance","@pine","a",[2,0,3]],["add","a","snap"],["mesh","log","box"],["paint","log","@bark"],["frame"]]`. Use a model or scene with instance, a static model with scatter, a material with paint, mat, layer or terrain, a texture in bitmap slots. Dependencies are copied into the recipe. Instances share one source per version.
-3. Save with `["save","Park v1"]` or select one material or base clip via `["save","bark",{"material":"wood"}]` or `["save","wave",{"clip":"Wave"}]`. Use `["retarget","@wave","Greet",{}]` on a compatible rig. Use true as third argument or replace:true in options only to overwrite intentionally.
-4. `["open","Park v1"]` replaces the project. Undo restores it. `["open","pine","Tree"]` adds a single scene to your named project. For a multi-scene prefab prefer instance. Use plain names with save/open, @name in reference slots. Use save, open and import alone in mm_exec.
+3. Save with `["save","Park v1"]` or select one material or base clip via `["save","bark",{"material":"wood"}]` or `["save","wave",{"clip":"Wave"}]`. Use `["retarget","@wave","Greet",{}]` on a compatible rig. Update with {ifRev} (see projects). Only the default library supports unconditional replace:true or true.
+4. `["open","Park v1"]` replaces the open scenes. Undo restores it. `["open","pine","Tree"]` adds a single scene to your named project. For a multi-scene prefab prefer instance. Use plain names with save/open, @name in reference slots. Use save, open and import alone in mm_exec.
 
 **Local files** · Use only authorized files. Send `mm_view({"commands":[["files"]]})` to arm the next logo click. Use the harness file chooser on the MiniMesh image, select all files together (96 MiB). Without file access ask for help. No server or base64 in tool calls.
 
-- For temporary images query images for $IDs. For persistence send `mm_exec({"commands":[["import"]]})`, then use @filename without extension. Repeating identical imports is safe. Use `["import",true]` only to replace. Prefer unique filename stems. Use the IDs returned by import if names collide. A common prefix with _albedo, _normal, _roughness, _metallic or _orm creates a PBR material automatically, e.g. @rock. Keep channels aligned. HDR works with light.
+- For temporary images query images for $IDs. For persistence send `mm_exec({"commands":[["import"]]})`, then use @filename without extension. Repeating identical imports is safe. Only the default library accepts `["import",true]` to replace. Prefer unique filename stems. Use the IDs returned by import if names collide. A common prefix with _albedo, _normal, _roughness, _metallic or _orm creates a PBR material automatically, e.g. @rock. Keep channels aligned. HDR works with light.
 - Prefer GLB. Also accepts glTF, OBJ + MTL and FBX. Include referenced images and .bin with unique filenames. External network resources are unavailable. Imported models retain hierarchy and supported clips. Open a model and query animation, then play, seek or sheet. Play Mode loops the first imported clip on instances. For static models with one material per mesh use `["open","pine","Tree","editable"]` to bake transforms into editable triangle cages. Check UVs and finishes. Use instance for rigs. The source tuple is for replay only.
 - Browser storage is local to this origin. Export format minimesh to transfer the compact project with embedded dependencies. Import .minimesh or self-contained MiniMesh recipe JSON through files, then open by name. Camera and preview settings stay local.
 
-Related · [scenes](#scenes) · [export](#export)
+Related · [projects](#projects) · [scenes](#scenes) · [export](#export)
 
 ## Nodes
 

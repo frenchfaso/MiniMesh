@@ -15,6 +15,7 @@
     "xatlas-wasm": "0.2.0"
   },
   "devDependencies": {
+    "fake-indexeddb": "6.2.5",
     "prettier": "^3.10.3",
     "vite": "8.4.5"
   },

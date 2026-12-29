@@ -269,6 +269,12 @@ main[data-sheet] > * {
   width: min(580px, 94vw);
   padding: 20px;
 }
+#library h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 32px;
+}
 #library header {
   display: flex;
   gap: 8px;

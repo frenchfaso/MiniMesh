@@ -45,6 +45,7 @@ export const tasks = [
   ['terrain_maps', 'heightmap splatmap', 'Use elevation and surface masks', 'terrain landscape height map png import rgb zones image grayscale elevation'],
   ['terrain', 'scatter', 'Distribute vegetation on terrain', 'trees rocks grass forest foliage'],
   ['terrain', 'ground ray route', 'Check heights, collisions and reachable paths', 'walkable navigation raycast obstacles'],
+  ['projects', 'useProject projects assets', 'Share a project library across tabs', 'workspace team parallel agents collaboration sync changes revisions since conflicts'],
   ['library', 'files import', 'Stage local files and import assets', 'load upload external images textures models glb obj fbx'],
   ['library', 'assets save open', 'Find, store or reopen local projects', 'library reuse persist search browser'],
   ['export', 'asset lod', 'Optimize triangle budgets and preview levels', 'reduce count simplify decimate lods game low poly meshoptimizer'],
@@ -74,8 +75,9 @@ export const defaults = {
   layer: 'full surface',
   project: 'center, longest dimension',
   atlas: 'whole image',
-  save: 'project, replace=false',
-  open: 'replace project',
+  useProject: 'select or create library, null for default. Keeps open scene',
+  save: 'new name, {ifRev} to update',
+  open: 'replace open scenes',
   import: 'replace=false',
   add: 'query nodes by type for defaults',
   node: 'root P=0',
@@ -122,7 +124,7 @@ export const readDefaults = {
   nodes: 'catalog',
   tree: 'whole scene',
   terrain: 'summary',
-  assets: 'all kinds offset=0',
+  assets: 'all kinds offset=0 or since=rev',
   recipe: 'inline=false',
 }
 

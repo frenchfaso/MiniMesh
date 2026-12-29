@@ -1,6 +1,7 @@
+import { kinds } from '../assets/library.js'
 import { jobs } from './jobs.js'
 import { assetOptions, maxLevels } from '../assets/options.js'
-import { checkBatch, createHelp, isDisplay } from './commands.js'
+import { checkBatch, createHelp, isDisplay, queries } from './commands.js'
 
 const background = {
   type: 'boolean',
@@ -35,12 +36,19 @@ async function exportFile(
   save,
   { format, name = 'MiniMesh', triangles, lods, textures, density, compact },
 ) {
-  if (!['glb', 'gltf', 'recipe'].includes(format)) throw Error('Unknown format')
+  if (!['glb', 'gltf', 'recipe', 'minimesh'].includes(format)) throw Error('Unknown format')
   if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(name))
     throw Error('Use a filename stem with letters, digits, _ or -')
   const file = name + '.' + (format === 'recipe' ? 'json' : format)
   const custom =
     triangles !== undefined || lods !== undefined || textures !== undefined || density !== undefined
+  if (format === 'minimesh') {
+    if (custom || compact !== undefined) throw Error('MiniMesh archives use compact scene data')
+    const { pack } = await import('../assets/package.js')
+    const blob = await pack(await run(['recipe', 'compact']))
+    await save(file, blob)
+    return { downloadRequested: file, bytes: blob.size }
+  }
   if (custom && format === 'recipe')
     throw Error('Use asset to save optimization settings in a recipe')
   if (compact && format !== 'recipe') throw Error('compact requires recipe')
@@ -70,7 +78,7 @@ async function exportFile(
 function smallRecipe(recipe) {
   let remaining = 16384 - 1
   function bounded(_key, value) {
-    if (typeof value === 'string' && value.length > remaining) {
+    if (typeof value === 'string' && (value.startsWith('data:') || value.length > remaining)) {
       remaining = 0
       return null
     }
@@ -87,27 +95,44 @@ function smallRecipe(recipe) {
 export function toolsFor(run, guide, save = download, painted) {
   const tasks = jobs(painted)
   const help = createHelp(guide)
-  async function query({
-    op,
-    id,
-    top,
-    rest,
-    inline,
-    kind,
-    ids,
-    topic = 'start',
-    clip,
-    time,
-    feet,
-    floor,
-    threshold,
-    samples,
-  }) {
+  async function query(input) {
+    const spec = queries.get(input?.op)
+    if (!spec || input.op === 'batch') throw Error('Unknown query. Use op start for the map')
+    const extra = Object.keys(input).find((key) => key !== 'op' && !spec.fields.includes(key))
+    if (extra)
+      throw Error('Unexpected ' + extra + '. Use ' + spec.signature + ' (help: ' + spec.topic + ')')
+    const {
+      op,
+      id,
+      top,
+      rest,
+      inline,
+      kind,
+      ids,
+      topic = 'start',
+      clip,
+      time,
+      feet,
+      floor,
+      threshold,
+      samples,
+      offset,
+      points,
+      from,
+      to,
+    } = input
     if (op === 'status' && tasks.status()) {
       const job = tasks.status()
       if (job.state === 'running') return job
       return { ...(await run('status')), ...job }
     }
+    if (op === 'assets')
+      return run(
+        kind === undefined && offset === undefined ? ['assets', id] : ['assets', id, kind, offset],
+      )
+    if (op === 'terrain') return run([op, id])
+    if (op === 'ground') return run([op, points])
+    if (op === 'ray' || op === 'route') return run([op, from, to])
     if (op === 'components' && (typeof id !== 'string' || !id))
       throw Error('Expected node path in id. Query tree first')
     if (op === 'nodes' || op === 'tree' || op === 'components') return run([op, id])
@@ -118,7 +143,7 @@ export function toolsFor(run, guide, save = download, painted) {
       const section = help.read(topic)
       return { ...(await run('start')), guide: section }
     }
-    if (op === 'help') return help.read(topic)
+    if (op === 'help') return help.read(topic, id)
     if (op === 'images' || op === 'check') return run(op)
     if (op === 'materials') return run(['materials', id])
     if (op === 'stats') {
@@ -143,17 +168,15 @@ export function toolsFor(run, guide, save = download, painted) {
       if (inline === true || smallRecipe(recipe)) return recipe
       return {
         tuples: recipe.length,
-        hint: 'Use mm_export with format recipe. For the full batch set inline:true (may include base64).',
+        hint: 'Use mm_export format recipe or inline:true for full JSON including embedded data.',
       }
     }
-    if (!['status', 'list', 'refs'].includes(op))
-      throw Error('Unknown query. Use op start for the command map')
     return run(op)
   }
   return [
     tool(
       'mm_exec',
-      'Atomic batch. Bare shapes fuse. Mesh for parts, loft for limbs. Help: techniques, character, pbr, scenes. Use async:true for bakes. Screenshot after completion.',
+      'Atomic edits. Bare shapes fuse, mesh for parts. Reuse @assets. Run save/open/import/undo/redo alone. See techniques. Screenshot after completion.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
@@ -170,7 +193,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_query',
-      '{"op":"start"} gives scene + map. Add topic for focused help. {"op":"help","topic":"commands"} for signatures, techniques for workflows. Query nodes + id for controller defaults. Combine reads with {"op":"batch","queries":[{"op":"stats"},{"op":"list"}]}.',
+      '{"op":"start"} = state + map. Add topic for a guide (techniques for workflows). {"op":"help","id":"mesh bev stats"} = signatures. Batch 1–8 reads via {"op":"batch","queries":[{"op":"list"},{"op":"stats"}]}.',
       {
         queries: {
           type: 'array',
@@ -178,30 +201,20 @@ export function toolsFor(run, guide, save = download, painted) {
           maxItems: 8,
           items: { type: 'object', required: ['op'] },
         },
-        op: choices(
-          'start',
-          'help',
-          'batch',
-          'status',
-          'list',
-          'get',
-          'stats',
-          'materials',
-          'images',
-          'check',
-          'refs',
-          'animation',
-          'rig',
-          'pose',
-          'weights',
-          'diagnostics',
-          'playback',
-          'gamepads',
-          'nodes',
-          'tree',
-          'components',
-          'recipe',
-        ),
+        op: choices(...queries.keys()),
+        points: {
+          type: 'array',
+          description: 'Ground samples in world XZ.',
+          items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+          minItems: 1,
+          maxItems: 64,
+        },
+        from: {
+          type: 'array',
+          description: 'World XZ for route, XYZ for ray. Same for to.',
+          items: { type: 'number' },
+        },
+        to: { type: 'array', items: { type: 'number' } },
         clip: { type: 'string' },
         time: { type: 'number', minimum: 0 },
         feet: { type: 'array', items: { type: 'string' } },
@@ -213,12 +226,13 @@ export function toolsFor(run, guide, save = download, painted) {
           type: 'string',
           minLength: 1,
           description:
-            'Required for get, weights and components. Optional node type for nodes or path for tree.',
+            'Part, node path, component type or terrain rule. For assets: filter or @name for details.',
         },
         inline: { type: 'boolean', description: 'Allow large get or recipe replies.' },
         rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
         top: { type: 'integer', minimum: 1, maximum: 256, description: 'Stats by triangles.' },
-        kind: choices('vertex', 'edge', 'face'),
+        kind: choices('vertex', 'edge', 'face', ...kinds),
+        offset: { type: 'integer', minimum: 0, description: 'Assets cursor from next.' },
         ids: {
           type: 'array',
           description: 'Row indices for get or weights.',
@@ -228,6 +242,8 @@ export function toolsFor(run, guide, save = download, painted) {
       ['op'],
       async (input) => {
         if (input.op !== 'batch') return query(input)
+        if (Object.keys(input).some((k) => k !== 'op' && k !== 'queries'))
+          throw Error('Put query fields inside each batch entry')
         const { queries } = input
         if (!Array.isArray(queries) || !queries.length || queries.length > 8)
           throw Error('Expected 1–8 queries')
@@ -244,7 +260,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_view',
-      'Batch preview changes in order, e.g. camera + seek. See view, refs, playback or controller.',
+      'Ordered previews, playback and Play Mode. Stage local files via [["files"]] (help library).',
       {
         commands: tupleList(
           '[["controller"]] for Play Mode or [["shade","all","clay"],["overlay","all",true]].',
@@ -262,7 +278,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_export',
-      'Download GLB/glTF or recipe. Inherit asset settings or override once with triangles, textures or explicit lods. See help export. Verify download.',
+      'Download GLB/glTF, recipe or minimesh project. Inherit asset settings or override once with triangles, textures or explicit lods. See help export. Verify download.',
       {
         async: background,
         compact: {
@@ -275,7 +291,7 @@ export function toolsFor(run, guide, save = download, painted) {
           additionalProperties: { type: 'number', minimum: 0.25, maximum: 4 },
           description: 'Relative texel density by mesh ID or field group. Requires textures.',
         },
-        format: choices('glb', 'gltf', 'recipe'),
+        format: choices('glb', 'gltf', 'recipe', 'minimesh'),
         textures: {
           type: 'integer',
           enum: [128, 256, 512, 1024, 2048],

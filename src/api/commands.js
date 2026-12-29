@@ -42,8 +42,11 @@ const groups = {
     'uv target projection repeat? offset? degrees?',
   ],
   export: ['asset optionsOrNull'],
+  terrain: ['stamp node key specOrNull', 'scatter node key specOrNull'],
+  library: ['save name optionsOrReplace?', 'open name asScene? mode?', 'import replace?'],
   scenes: [
     'scene name',
+    'source embeddedModel',
     'instance scene id P? parent?',
     'node id parent? P?',
     'add id component options?',
@@ -57,6 +60,7 @@ const groups = {
   preview: [
     'light presetOrHDR yawDegrees?',
     'image id urlOrNull',
+    'files',
     'lod levelOrNull',
     'view layout fit?',
     'camera eye target? fov?',
@@ -72,6 +76,47 @@ const groups = {
     'overlay view boolean',
     'frame margin?',
   ],
+}
+// Query arguments are named. Share the signatures with discovery and batch validation.
+export const queries = new Map()
+for (const [topic, rows] of Object.entries({
+  basics: [
+    'start topic?',
+    'help topic? id?',
+    'batch queries',
+    'status',
+    'list',
+    'get id kind? ids? inline?',
+  ],
+  stats: ['stats id? top? rest?'],
+  materials: ['materials id?'],
+  textures: ['images'],
+  pbr: ['check'],
+  refs: ['refs'],
+  animation: ['animation clip?'],
+  rig: ['rig id?'],
+  poses: ['pose id? clip? time?'],
+  deformation: ['weights id ids'],
+  diagnostics: ['diagnostics clip feet? floor? threshold? samples?'],
+  playback: ['playback'],
+  controller: ['gamepads'],
+  nodes: ['nodes id?'],
+  terrain: ['terrain id?', 'ground points', 'ray from to', 'route from to'],
+  library: ['assets id? kind? offset?'],
+  scenes: ['tree id?', 'components id'],
+  export: ['recipe inline?'],
+})) {
+  for (const signature of rows) {
+    const [op, ...fields] = signature.split(' ')
+    queries.set(op, { topic, signature, fields: fields.map((k) => k.replace(/\?$/, '')) })
+  }
+}
+const topicsByOp = {
+  controller: 'controller',
+  pbr: 'pbr',
+  image: 'textures',
+  files: 'library',
+  source: 'library',
 }
 const specs = new Map()
 for (const [topic, entries] of Object.entries(groups)) {
@@ -91,12 +136,37 @@ for (const [topic, entries] of Object.entries(groups)) {
   }
 }
 
+function operationHelp(id) {
+  const ops = new Set(typeof id === 'string' ? id.split(/[\s,]+/).filter(Boolean) : [])
+  if (!ops.size || ops.size > 12) throw Error('Use 1–12 operation names, e.g. id:"mesh ex sub"')
+  const rows = []
+  for (const op of ops) {
+    const spec = specs.get(op)
+    const query = queries.get(op)
+    if (!spec && !query)
+      throw Error('Unknown operation ' + op.slice(0, 60) + '. Use op start for the map')
+    if (spec) {
+      const tool = spec.preview || spec.display || op === 'frame' ? 'mm_view' : 'mm_exec'
+      const note = ['library', 'recovery'].includes(spec.topic)
+        ? ', alone'
+        : op === 'frame'
+          ? ', or last in mm_exec'
+          : op === 'source'
+            ? ', replay only'
+            : ''
+      rows.push(tool + ' ' + spec.signature + ' (' + (topicsByOp[op] ?? spec.topic) + note + ')')
+    }
+    if (query) rows.push('mm_query ' + query.signature + ' (' + query.topic + ')')
+  }
+  return rows.join('\n')
+}
+
 const commandHelp = [
   'mm_exec takes {"commands":[["mesh","m","box"],["frame"]]}. One line per tuple. ? means optional. Use null to skip P, S or R.',
   'P = XYZ position, S = scale (scalar or XYZ), R = XYZ degrees. "." = last object in this batch.',
   'shape = ' + shapes.join(' | '),
   ...Object.entries(groups).map(([topic, entries]) => topic + '\n' + entries.join('\n')),
-  'Batch preview and playback in order via mm_view. Use explicit IDs in motion commands. Run undo or redo alone via mm_exec. In mm_exec frame goes last.',
+  'mm_view: preview, playback, refs and view. Other groups: mm_exec. Put frame last in mm_exec. Run library and recovery commands alone. Use explicit IDs for motion.',
   'controller gym accepts true, false or a station (' +
     Object.keys(stations).join(', ') +
     '). See help controller.',
@@ -105,8 +175,12 @@ const commandHelp = [
 export function commandError(index, tuple, reason) {
   const op = tuple[0]
   const spec = specs.get(op)
-  const topic = ['controller', 'pbr'].includes(op) ? op : op === 'image' ? 'textures' : spec?.topic
-  const hint = spec ? spec.signature + ' (help: ' + topic + ')' : 'help: commands'
+  const topic = topicsByOp[op] ?? spec?.topic
+  const hint = spec
+    ? spec.signature + ' (help: ' + topic + ')'
+    : queries.has(op)
+      ? operationHelp(op)
+      : 'help: commands'
   return Error('#' + (index + 1) + ' ' + op + ' — ' + reason + '. ' + hint)
 }
 
@@ -141,10 +215,11 @@ export function checkBatch(commands, viewOnly = false) {
     const fail = (reason) => {
       throw commandError(i, c, reason)
     }
-    if (!spec) fail('Unknown command')
+    if (!spec) fail(queries.has(op) ? 'Use mm_query' : 'Unknown command')
     if (viewOnly && !['view', 'refs', 'playback'].includes(spec.topic))
       fail('Use mm_exec for modeling')
     if (spec.preview && !viewOnly) fail('Use mm_view')
+    if (spec.topic === 'library' && commands.length !== 1) fail('Run alone')
     if (spec.topic === 'recovery') {
       if (commands.length !== 1) fail('Run alone')
       if (c.length > 1 && (!Number.isInteger(c[1]) || c[1] < 1))
@@ -183,13 +258,21 @@ export function createHelp(guide) {
   )
   sections.set('commands', commandHelp)
   const topics = [...sections.keys()]
-  function read(topic = 'start') {
+  function read(topic = 'start', id) {
+    if (id !== undefined) {
+      if (!['start', 'commands'].includes(topic))
+        throw Error('Use topic for a guide or id for signatures')
+      return operationHelp(id)
+    }
     if (!sections.has(topic)) throw Error('Unknown help topic. Choose ' + topics.join(', '))
     return sections.get(topic)
   }
   function start(status, items, clips) {
     const result = { ...status, guide: read() }
-    if (status.nodes)
+    if (status.imported)
+      result.hint =
+        'Imported model. Query stats or animation. Use instance for reuse or open editable for static meshes (help library).'
+    else if (status.nodes)
       result.hint =
         'n counts local parts. Query tree for instances. Open the source scene to edit parts or export glTF.'
     // Keep discovery bounded even for scenes with long part or clip names.

@@ -304,6 +304,83 @@ export async function prepareDisplay(commands, assets, indices) {
 // A frame can run after layout changes but before ResizeObserver fires.
 // Never mix the new view offsets with a drawing buffer of the previous size.
 let stageWidth, stageHeight
+export function materialThumbnail(properties, images) {
+  const material = new T.MeshStandardMaterial({
+    color: properties.color ?? '#ffffff',
+    roughness: properties.roughness ?? 0.6,
+    metalness: properties.metalness ?? 0,
+  })
+  const image = images.get(properties.map)
+  if (image) {
+    material.map = new T.Texture(image)
+    material.map.colorSpace = T.SRGBColorSpace
+    material.map.needsUpdate = true
+  }
+  const geometry = new T.SphereGeometry(1, 32, 20)
+  try {
+    return modelThumbnail(new T.Mesh(geometry, material))
+  } finally {
+    material.map?.dispose()
+    material.dispose()
+    geometry.dispose()
+  }
+}
+export function modelThumbnail(model) {
+  const preview = new T.Scene(),
+    camera = new T.PerspectiveCamera(36, 5 / 3, 0.001, 10000)
+  const { center, radius } = new T.Box3()
+    .setFromObject(model, true)
+    .getBoundingSphere(new T.Sphere())
+  const distance = Math.max(0.01, radius) * 3.35
+  camera.near = distance / 100
+  camera.far = distance * 10
+  camera.updateProjectionMatrix()
+  camera.position.set(1, 0.65, 1.4).setLength(distance).add(center)
+  camera.lookAt(center)
+  preview.add(model, sun.clone(), rim.clone(), sky.clone())
+  preview.environment = scene.environment
+  preview.environmentIntensity = 0.45
+  const side = Math.min(360, stageWidth, (stageHeight * 5) / 3)
+  try {
+    renderer.setScissorTest(false)
+    renderer.clear()
+    renderer.setViewport(0, 0, side, side * 0.6)
+    renderer.render(preview, camera)
+    return copyView(0, 0, side, side * 0.6)
+  } finally {
+    preview.remove(model)
+    render()
+  }
+}
+export function thumbnail() {
+  // Copy immediately after drawing, before either backend clears its swapchain.
+  render()
+  const v = views.find((view) => !view.el.hidden)
+  if (!v?.w || !v.h) return null
+  return copyView(v.el.offsetLeft, v.el.offsetTop, v.w, v.h)
+}
+function copyView(x, y, w, h) {
+  const c = document.createElement('canvas'),
+    ratio = renderer.getPixelRatio()
+  c.width = 360
+  c.height = 216
+  const ctx = c.getContext('2d')
+  ctx.fillStyle = '#1b1c25'
+  ctx.fillRect(0, 0, c.width, c.height)
+  const scale = Math.min(c.width / w, c.height / h)
+  ctx.drawImage(
+    renderer.domElement,
+    x * ratio,
+    y * ratio,
+    w * ratio,
+    h * ratio,
+    (c.width - w * scale) / 2,
+    (c.height - h * scale) / 2,
+    w * scale,
+    h * scale,
+  )
+  return c.toDataURL('image/webp', 0.8)
+}
 function render() {
   scheduled = false
   if (!renderer) return
@@ -312,6 +389,8 @@ function render() {
   playback.begin()
   gameAssets.draw(views.find((v) => !v.el.hidden).camera, renderViews)
 }
+const outdoorSky = new T.Color(0xb7d4ee)
+const mist = new T.FogExp2(outdoorSky, 0.0035)
 function renderViews() {
   renderer.setScissorTest(false)
   renderer.clear()
@@ -322,12 +401,22 @@ function renderViews() {
     const { el, camera, w, h } = v
     if (el.hidden || w <= 0 || h <= 0) continue
     camera.updateMatrixWorld()
-    guide(v)
+    playback.terrainView(v)
+    if (!playback.playing) guide(v)
     // Three r188 uses the upper left on both WebGPU and WebGL2.
     renderer.setViewport(el.offsetLeft, el.offsetTop, w, h)
     renderer.setScissor(el.offsetLeft, el.offsetTop, w, h)
     playback.onion(renderer, scene, camera)
-    drawView(renderer, scene, world, v, updatedWires)
+    const outdoors = playback.outdoors && playback.playing
+    if (outdoors) {
+      scene.background = outdoorSky
+      scene.fog = mist
+    }
+    try {
+      drawView(renderer, scene, world, outdoors ? { ...v, style: defaultStyle() } : v, updatedWires)
+    } finally {
+      if (outdoors) scene.background = scene.fog = null
+    }
     playback.drawDebug(camera, el.offsetLeft, el.offsetTop, w, h)
   }
 }

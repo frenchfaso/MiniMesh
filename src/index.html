@@ -19,8 +19,8 @@
       aria-description="WebMCP agents can start with mm_query and op start. See minimesh.md for the agent guide."
     ></main>
     <canvas id="render"></canvas>
-    <label title="Import textures, references or HDR lighting" for="images"><img src="./logo.svg" alt="MiniMesh" /></label>
-    <input id="images" type="file" accept=".png,.jpg,.jpeg,.webp,.bmp,.hdr" multiple hidden />
+    <img id="logo" src="./logo.svg" alt="MiniMesh" draggable="false" />
+    <input id="images" type="file" aria-label="Agent file transfer" multiple hidden />
     <nav aria-label="Viewport controls">
       <button
         id="reset"
@@ -83,9 +83,12 @@
         title="Play Mode (Enter or Start)"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M7 6h10c3 0 4 5 5 11 0 3-3 3-5 0l-2-2H9l-2 2c-2 3-5 3-5 0C3 11 4 6 7 6Z" />
-          <path d="M6 11h4m-2-2v4m7-1h.1m2-2h.1" />
+          <path class="run" d="M7 4L20 12 7 20Z" fill="currentColor" />
+          <rect class="stop" x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>
         </svg>
+      </button>
+      <button id="browse" title="Asset library (B)" aria-keyshortcuts="B" aria-label="Asset library" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h7l2 3h9v12H3Z M3 11h18"/></svg>
       </button>
       <button
         id="help"
@@ -125,8 +128,8 @@
         <dd>PgUp / PgDn</dd>
         <dt>Zoom</dt>
         <dd>+ / −</dd>
-        <dt>Play Mode with clips</dt>
-        <dd>Enter / Start</dd>
+        <dt>Play scene / stop</dt>
+        <dd>Enter / Start / Esc</dd>
         <dt>Move / run / slow motion</dt>
         <dd>WASD / Shift / C</dd>
         <dt>Jump / hold to grab / next lane</dt>
@@ -143,9 +146,28 @@
         <dd>Shift Arrows</dd>
         <dt>Exit single view / close</dt>
         <dd>Esc</dd>
+        <dt>Asset library</dt>
+        <dd>B</dd>
         <dt>Shortcuts</dt>
         <dd>?</dd>
       </dl>
+    </dialog>
+    <dialog id="library" aria-labelledby="library-title">
+      <h2 id="library-title">Assets</h2>
+      <button aria-label="Close assets">×</button>
+      <header>
+        <input type="search" aria-label="Search assets" placeholder="Search assets" autocomplete="off" />
+        <select aria-label="Asset type">
+          <option value="">All types</option>
+          <option value="scene">Scenes</option>
+          <option value="model">Models</option>
+          <option value="material">Materials</option>
+          <option value="texture">Textures</option>
+          <option value="animation">Animations</option>
+        </select>
+      </header>
+      <div></div>
+      <output></output>
     </dialog>
     <script type="module" src="./main.js"></script>
   </body>

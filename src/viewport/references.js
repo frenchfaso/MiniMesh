@@ -215,6 +215,9 @@ export async function planDisplay(views, commands, assets = [], load = decode, i
               'metalness',
               'ao',
               'uv',
+              'slope',
+              'surface',
+              'walk',
             ].includes(arg)
           )
             throw Error('Unknown shading mode. See help view')

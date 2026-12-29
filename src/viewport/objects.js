@@ -1,5 +1,5 @@
 import { uvWarnings } from '../surface/check.js'
-import { cellPath, channelPath, projectionMaterial, rectangles } from '../surface/sheets.js'
+import { cellPath, channelPath, imagePaths, rectangles } from '../surface/sheets.js'
 import { resolveMaterial } from '../surface/recipe.js'
 import { buildAsset } from '../assets/build.js'
 import { placement } from '../assets/runtime.js'
@@ -38,26 +38,10 @@ function polygon(o, mapped) {
 
 // Keep decoded images in the undo state. A failed bitmap never changes the scene.
 export function prepareImages(state, previous) {
-  const paths = new Set()
-  for (const { items, palette } of state.active ? state.scenes.values() : [state]) {
-    for (const m of palette.values()) for (const k of maps) if (m[k]) paths.add(m[k])
-    for (const o of items) {
-      if (o.map) paths.add(o.map)
-      for (const effect of o.effects ?? []) {
-        if (effect.mask?.mask) paths.add(effect.mask.mask)
-        for (const p of effect.project ?? []) {
-          paths.add(p.image)
-          const spec = projectionMaterial(state.sheets, p)
-          if (spec) for (const k of maps) if (spec[k]) paths.add(spec[k])
-        }
-      }
-    }
-  }
+  const paths = imagePaths(state)
   const images = new Map(),
     pending = []
   const sheets = state.sheets ?? new Map()
-  for (const sheet of sheets.values())
-    for (const path of Object.values(sheet.sources)) paths.add(path)
   for (const path of paths) {
     if (cellPath(path)) continue
     if (previous.has(path)) images.set(path, previous.get(path))
@@ -103,7 +87,12 @@ export function prepareImages(state, previous) {
 let current, graph
 export function geometryWarnings() {
   const warnings = []
+  if (graph?.ground && graph.body) {
+    const p = graph.body.object.getWorldPosition(new T.Vector3())
+    if (graph.ground.height(p.x, p.z) === null) warnings.push('Player outside terrain')
+  }
   for (const model of current?.definitions ?? []) {
+    if (model.external) continue
     const asset = model.asset
     model.surfaces.forEach((mesh, i) => {
       const g = asset?.levels[0][i] ?? mesh.geometry
@@ -126,11 +115,33 @@ export function graphQuery(op, id) {
   if (!graph) throw Error('Name a scene first')
   return graph[op](id)
 }
+export function terrainQuery(op, ...args) {
+  if (!graph?.ground) throw Error('Add terrain to the active scene. See help terrain')
+  if (op === 'terrain') return graph.ground.info(...args)
+  return graph.ground[op](...args)
+}
 export function queryStats(items, id, top, rest = false) {
   if (typeof rest !== 'boolean') throw Error('Expected boolean rest')
-  if (rest && current?.instances.length) throw Error('Open the source scene for rest bounds')
+  if (rest && current?.sceneInstances.length) throw Error('Open the source scene for rest bounds')
   const cache = rest ? current?.cache : current?.mounted
-  const stats = geometryStats(items, cache ?? new Map(), id, top, current?.instances, rest)
+  const stats = geometryStats(
+    items,
+    cache ?? new Map(),
+    id,
+    top,
+    current?.sceneInstances,
+    rest,
+    importedModel(),
+  )
+  const land = graph?.ground
+  if (land && id === undefined) {
+    const b = land.bounds.clone()
+    if (stats.bounds) for (const p of stats.bounds) b.expandByPoint(vec(p))
+    stats.terrain = land.info()
+    stats.bounds = [b.min.toArray(), b.max.toArray()]
+    stats.triangles += land.triangles
+    stats.vertices += land.vertices
+  }
   return id === undefined ? Object.assign(stats, gameAssets.stats()) : stats
 }
 export function exportAsset(settings) {
@@ -326,17 +337,45 @@ function compileModel({ items, palette, motion }, images, previous, sheets) {
 }
 
 let release
+export function importedModel() {
+  return current?.external ? current : null
+}
 export function rebuild(state) {
-  const models = new Map(),
+  const defs = new Set()
+  function visit(def) {
+    if (!def || defs.has(def)) return
+    defs.add(def)
+    for (const node of def.nodes.values()) {
+      if (node.source) visit(state.scenes.get(node.source))
+      for (const rule of node.scatter?.values() ?? []) visit(state.scenes.get(rule.source))
+    }
+  }
+  if (state.active) visit(state.scenes.get(state.active))
+  const external = [...defs].filter((def) => def.source)
+  if (!external.length) return assemble(state, new Map())
+  return import('../assets/external.js').then(async ({ externalModel }) => {
+    const ready = new Map()
+    try {
+      for (const def of external) ready.set(def, await externalModel(def.source))
+    } catch (error) {
+      for (const m of ready.values()) m.dispose()
+      throw error
+    }
+    return assemble(state, ready)
+  })
+}
+function assemble(state, ready) {
+  const models = new Map(ready),
     copies = [],
     mounts = []
   let next,
     triangles = 0
+  const sources = new Map()
   const composed = !!state.nodes?.size
   const instances = []
   function mount(def, parent, path) {
-    const copy = models.has(def)
-    if (!copy)
+    const copy = ready.has(def) ? !!ready.get(def).instances.length : models.has(def)
+    if (!models.has(def))
       models.set(def, compileModel(def, state.images, composed ? null : current, state.sheets))
     const model = models.get(def)
     triangles += model.triangles
@@ -350,12 +389,19 @@ export function rebuild(state) {
         parent,
         path,
       })
-    if (path) instances.push({ path, items: def.items, cache: mounted })
+    if (path)
+      instances.push({
+        path,
+        items: def.items,
+        cache: mounted,
+        imported: model.external ? model : null,
+      })
     else model.mounted = mounted
     if (copy && a) copies.push(a)
     return a
   }
   function dispose(keep) {
+    next?.ground?.dispose()
     for (const a of copies) a.rig.dispose()
     for (const model of models.values()) model.dispose(keep)
   }
@@ -365,7 +411,26 @@ export function rebuild(state) {
       next = instantiate(state, mount)
       if (next.actor) bindings([...next.actor.animation.clips.keys()], next.config.animator)
       const bounds = next.body ? new T.Box3().setFromObject(next.body.object, true) : null
-      if (bounds?.isEmpty()) throw Error('Controller needs visible geometry under its motor')
+      if (next.land) {
+        for (const rule of next.land.entry.scatter?.values() ?? []) {
+          const def = state.scenes.get(rule.source)
+          if ((!def?.items.length && !def?.source) || def.nodes.size || def.motion.length)
+            throw Error('Scatter needs a static model scene: ' + rule.source)
+          if (!models.has(def)) models.set(def, compileModel(def, state.images, null, state.sheets))
+          const source = models.get(def)
+          if (
+            source.external &&
+            (source.info.rigged ||
+              source.clips.length ||
+              source.surfaces.some((o) => o.isInstancedMesh))
+          )
+            throw Error('Scatter requires an unrigged static model')
+          if (!source.surfaces.length) throw Error('Empty scatter geometry')
+          sources.set(rule.source, source)
+        }
+      }
+      if (bounds?.isEmpty() && next.controls !== 'firstPerson')
+        throw Error('Controller needs visible geometry under its motor')
     } else {
       mount(main)
       if (state.active) next = instantiate(state, () => null)
@@ -373,7 +438,7 @@ export function rebuild(state) {
     const assets = [...models].filter(
       ([def, model]) => def.asset || model.context.recipes.some((p) => p.auto),
     )
-    if (assets.length) return prepare(assets)
+    if (assets.length || next?.land) return prepare(assets)
   } catch (error) {
     dispose(current)
     throw error
@@ -384,6 +449,11 @@ export function rebuild(state) {
     try {
       for (const [def, model] of assets)
         model.asset = await buildAsset(model.surfaces, def.asset ?? { lods: 1 }, model.context)
+      if (next?.land) {
+        const { landscape } = await import('../terrain/render.js')
+        next.ground = await landscape(next, sources, state.images, state.sheets)
+        triangles += next.ground.triangles
+      }
       for (const { model, meshes, parent, path } of mounts)
         placements.push(placement(model.asset, meshes, parent, path))
     } catch (error) {
@@ -404,13 +474,20 @@ export function rebuild(state) {
     }
     gameAssets.install(placements)
     model.definitions = [...models.values()]
-    model.instances = instances
+    model.sceneInstances = instances
     release?.(model)
     release = dispose
     graph = next
     current = model
     world.updateMatrixWorld(true)
-    playback.install(next?.actor?.animation ?? model.animation, composed ? next : null)
+    const motions = [...ready.values()]
+      .flatMap((m) => m.instances.map((o) => o.motion))
+      .filter(Boolean)
+    playback.install(
+      next?.actor?.animation ?? model.animation ?? (motions.length === 1 ? motions[0] : null),
+      composed ? next : null,
+      motions,
+    )
     invalidate()
     return triangles
   }

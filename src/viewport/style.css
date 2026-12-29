@@ -44,8 +44,7 @@ canvas {
   height: 100%;
   pointer-events: none;
 }
-img {
-  cursor: pointer;
+#logo {
   z-index: 2;
   position: absolute;
   left: 15px;
@@ -244,4 +243,143 @@ main[data-sheet] > * {
   max-width: 90vw;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+#controller .stop,
+.in-play #controller .run,
+.in-play main canvas,
+.in-play .expand,
+.in-play nav button:not(#controller, #help),
+.in-play #logo {
+  display: none;
+}
+.in-play #controller .stop {
+  display: block;
+}
+#controller {
+  color: #81e7ba;
+}
+#controller[aria-pressed='true'] {
+  color: #ffbfa8;
+}
+#logo[data-transfer] {
+  cursor: pointer;
+}
+#library {
+  width: min(580px, 94vw);
+  padding: 20px;
+}
+#library header {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+#library :is(input, select) {
+  min-width: 0;
+  background: #191a22;
+  border: 1px solid #49475e;
+  color: inherit;
+  padding: 9px 10px;
+  border-radius: 8px;
+  outline-color: #a78af1;
+  color-scheme: dark;
+}
+#library input {
+  flex: 1;
+}
+#library div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(114px, 1fr));
+  gap: 10px;
+  overflow: auto;
+  max-height: 56vh;
+  align-content: start;
+}
+#library strong {
+  grid-column: 1/-1;
+  font-weight: 500;
+  margin: 4px 0 0;
+  color: #b9b6cb;
+}
+#library article {
+  min-width: 0;
+}
+#library i svg {
+  width: 26px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+#library summary:hover img {
+  outline: 1px solid #aa95f8;
+  outline-offset: -1px;
+}
+#library summary:focus-visible {
+  outline: 1px solid #aa95f8;
+  outline-offset: -1px;
+}
+#library details[open] small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#library small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#library summary {
+  cursor: zoom-in;
+  list-style: none;
+}
+#library details[open] summary {
+  cursor: zoom-out;
+}
+#library :is(img, i) {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 5/3;
+  width: 100%;
+  object-fit: contain;
+  background: #191a22;
+  border-radius: 8px;
+  font-style: normal;
+  color: #ac9ce6;
+}
+#library article:has(details[open]) {
+  grid-column: 1/-1;
+}
+#library article:has(details[open]) span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#library span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 4px;
+}
+#library small,
+#library output {
+  display: block;
+  color: #a6a4b9;
+  font-size: 12px;
+}
+#library output:not(:empty) {
+  margin-top: 12px;
+}
+@media (max-width: 410px) {
+  nav {
+    gap: 2px;
+    left: 48px;
+  }
+  nav button {
+    width: 32px;
+    height: 32px;
+  }
+  #logo {
+    width: 28px;
+    left: 10px;
+  }
 }

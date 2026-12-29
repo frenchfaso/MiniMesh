@@ -1,3 +1,4 @@
+import { editLand } from '../terrain/schema.js'
 import { addSheet } from '../surface/sheets.js'
 import { assetOptions } from '../assets/options.js'
 import { apply } from '../model/model.js'
@@ -9,6 +10,9 @@ const empty = () => ({ items: [], palette: new Map(), motion: [], nodes: new Map
 const ops = new Set([
   'atlas',
   'asset',
+  'source',
+  'stamp',
+  'scatter',
   'scene',
   'unload',
   'instance',
@@ -42,9 +46,14 @@ function editGraph(nodes, scenes, [op, id, a, b, c]) {
     return
   }
   const node = get(id)
+  if (op === 'stamp' || op === 'scatter') return editLand(node, op, a, b, scenes)
   if (op === 'remove' && a !== undefined) {
     check(typeof a === 'string' && Object.hasOwn(node.components, a), 'Unknown component ' + a)
     delete node.components[a]
+    if (a === 'terrain') {
+      delete node.stamp
+      delete node.scatter
+    }
   } else if (op === 'remove') {
     const removed = new Set([id])
     for (const child of nodes.values()) if (removed.has(child.parent)) removed.add(child.id)
@@ -75,7 +84,7 @@ export function editProject(state, edits, indices) {
     model = scenes.get(active) ?? {
       items: state.items,
       palette: state.palette,
-      motion: state.motion,
+      motion: state.motion ?? [],
       asset: state.asset,
       nodes: new Map(),
     }
@@ -90,6 +99,12 @@ export function editProject(state, edits, indices) {
   for (let i = 0; i < edits.length;) {
     const row = edits[i],
       [op, id] = row
+    if (model.source && !['scene', 'unload', 'clear', 'atlas'].includes(op))
+      throw commandError(
+        indices[i],
+        row,
+        'Imported model is read-only. Open in editable mode or instance it',
+      )
     if (!ops.has(op)) {
       let j = i + 1
       while (j < edits.length && !ops.has(edits[j][0])) j++
@@ -117,7 +132,23 @@ export function editProject(state, edits, indices) {
     }
     try {
       if (op === 'atlas') addSheet(sheets, row)
-      else if (op === 'asset') {
+      else if (op === 'source') {
+        check(
+          active &&
+            !model.nodes.size &&
+            !model.items.length &&
+            !model.motion?.length &&
+            !model.asset,
+          'Use an empty named scene for an imported model',
+        )
+        check(
+          typeof id?.name === 'string' &&
+            typeof id.data === 'string' &&
+            id.data.startsWith('data:'),
+          'Expected embedded model. See help library',
+        )
+        save({ ...model, source: id })
+      } else if (op === 'asset') {
         if (id !== null)
           check(!model.nodes.size, 'Use asset on the source model, before instancing')
         save({ ...model, asset: id === null ? undefined : assetOptions(id) })
@@ -132,7 +163,12 @@ export function editProject(state, edits, indices) {
       } else if (op === 'unload') {
         check(scenes.has(id) && active !== id, 'Choose an inactive scene')
         for (const [name, def] of scenes)
-          for (const n of def.nodes.values()) check(n.source !== id, 'Used in ' + name)
+          for (const n of def.nodes.values()) {
+            check(
+              n.source !== id && ![...(n.scatter?.values() ?? [])].some((s) => s.source === id),
+              'Used in ' + name,
+            )
+          }
         scenes.delete(id)
       } else {
         check(active, 'Name the scene first')

@@ -1,7 +1,24 @@
+import {
+  assets as listAssets,
+  readAsset,
+  storeAssets,
+  savedProject,
+  materialData,
+  clipData,
+} from './assets/library.js'
+import { resolveAssets } from './assets/resolve.js'
+import { setupLibrary } from './viewport/library.js'
 import { snapshot } from './scene/snapshot.js'
 import { cellPath, compactRecipe } from './surface/sheets.js'
 import { checkSurfaces } from './surface/check.js'
-import { setupImport, imagePath, inventory, registerImage } from './viewport/images.js'
+import {
+  selection,
+  armTransfer,
+  setupImport,
+  imagePath,
+  inventory,
+  registerImage,
+} from './viewport/images.js'
 import { playbackOps } from './animation/schema.js'
 import { inspectGamepads } from './viewport/gamepads.js'
 import { inspectMotion } from './animation/inspect.js'
@@ -32,10 +49,15 @@ import {
   cameraPose,
   reset,
   status,
+  thumbnail,
+  modelThumbnail,
+  materialThumbnail,
   world,
 } from './viewport/views.js'
 import { describeMaterials, texturePaths } from './model/materials.js'
 import {
+  importedModel,
+  terrainQuery,
   geometryWarnings,
   prepareImages,
   queryStats,
@@ -55,6 +77,23 @@ async function exportModel(binaryFormat, settings, file = false) {
   if (history.state.nodes?.size)
     throw Error('Export a model scene as glTF or save the complete project as recipe')
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
+  const imported = importedModel()
+  if (imported) {
+    if (settings) throw Error('Open as editable before optimization')
+    const { loadModel } = await import('./assets/external.js')
+    const source = await loadModel(history.state.source)
+    try {
+      const data = await new GLTFExporter().parseAsync(source.root, {
+        binary: binaryFormat,
+        animations: source.clips,
+      })
+      if (file) return { data }
+      if (!binaryFormat) return data
+      return encodeGLB(data)
+    } finally {
+      source.dispose()
+    }
+  }
   const asset = await exportAsset(settings)
   let buf
   try {
@@ -71,6 +110,9 @@ async function exportModel(binaryFormat, settings, file = false) {
   }
   if (file) return { data: buf, triangles: asset?.triangles, textures: asset?.textures }
   if (!binaryFormat) return buf
+  return encodeGLB(buf)
+}
+function encodeGLB(buf) {
   const bytes = new Uint8Array(buf)
   let binary = ''
   for (let i = 0; i < bytes.length; i += 32768)
@@ -80,6 +122,7 @@ async function exportModel(binaryFormat, settings, file = false) {
 
 function command(msg, assets) {
   const { state } = history
+  if (msg === 'assets') return listAssets(state)
   if (msg === 'nodes') return catalog()
   if (msg === 'tree') return graphQuery(msg)
   if (msg === 'playback') return playback.info()
@@ -137,6 +180,15 @@ function command(msg, assets) {
     if (args.length !== 1) throw Error('Expected export options')
     return exportModel(op === 'glb', args[0])
   }
+  if (op === 'files') {
+    checkBatch([msg], true)
+    return armTransfer()
+  }
+  if (
+    (op === 'light' && args[0]?.startsWith?.('@')) ||
+    (op === 'image' && args[1]?.startsWith?.('@'))
+  )
+    return resolveAssets([structuredClone(msg)], state).then((rows) => command(rows[0]))
   if (op === 'image' || op === 'light') {
     checkBatch([msg], true)
     const resolve = (path) => assets?.find((a) => a.name === path)?.data ?? imagePath(path)
@@ -163,9 +215,11 @@ function command(msg, assets) {
     checkBatch([msg], true)
     return playback.command(msg)
   }
+  if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2])
+  if (['terrain', 'ground', 'route', 'ray'].includes(op)) return terrainQuery(op, ...args)
   if (op === 'nodes') return catalog(args[0])
   if (op === 'tree' || op === 'components') return graphQuery(op, args[0])
-  if (op === 'help') return help.read(args[0])
+  if (op === 'help') return help.read(args[0], args[1])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
   if (op === 'stats')
     return queryStats(state.items, args[0] ?? undefined, args[1] ?? undefined, args[2])
@@ -186,6 +240,58 @@ function command(msg, assets) {
   }
   const batch = structuredClone(Array.isArray(op) ? msg : [msg])
   checkBatch(batch)
+  if (batch[0][0] === 'import')
+    return import('./assets/import.js').then(async ({ importSelection }) =>
+      importSelection(await selection(), batch[0][1] ?? false, modelThumbnail),
+    )
+  if (batch[0][0] === 'save') {
+    const [, name, opts = false] = batch[0]
+    const {
+      material,
+      clip,
+      replace = false,
+    } = typeof opts === 'boolean' ? { replace: opts } : (opts ?? {})
+    if (
+      typeof opts !== 'boolean' &&
+      (!opts ||
+        typeof opts !== 'object' ||
+        Array.isArray(opts) ||
+        Object.keys(opts).some((k) => !['material', 'clip', 'replace'].includes(k)) ||
+        (material !== undefined && clip !== undefined))
+    )
+      throw Error('Expected replace, material or clip')
+    const entry =
+      material !== undefined
+        ? { name, kind: 'material', data: materialData(state, material) }
+        : clip !== undefined
+          ? { name, kind: 'animation', data: clipData(playback.animation, clip), clips: [clip] }
+          : savedProject(state, name, thumbnail())
+    if (entry.kind === 'material') {
+      entry.channels = Object.keys(entry.data).filter(
+        (k) => k === 'map' || k === 'orm' || k.endsWith('Map'),
+      )
+      entry.preview = materialThumbnail(state.palette.get(material), state.images)
+    }
+    if (entry.kind === 'model') {
+      const stats = queryStats(state.items)
+      entry.triangles = stats.triangles
+      if (stats.bounds)
+        entry.size = stats.bounds[1].map((x, i) => +(x - stats.bounds[0][i]).toFixed(4))
+      entry.clips = [...(playback.animation?.clips.keys() ?? [])]
+    }
+    return storeAssets([entry], replace).then(([row]) => row)
+  }
+  if (batch[0][0] === 'open')
+    return readAsset(batch[0][1], state, batch[0][2], batch[0][3]).then((rows) => command(rows))
+  const indices = []
+  const expanded = resolveAssets(batch, state, undefined, indices)
+  if (expanded instanceof Promise)
+    return expanded.then((rows) => applyBatch(checkBatch(rows), assets, indices))
+  return applyBatch(batch, assets)
+}
+
+function applyBatch(batch, assets, indices) {
+  const { state } = history
   if (batch.length === 1 && ['undo', 'redo'].includes(batch[0][0])) return history.step(...batch[0])
   const fit = batch.at(-1)?.[0] === 'frame' ? batch.pop() : null
   const margin = fit?.[1] ?? 1.28
@@ -197,10 +303,10 @@ function command(msg, assets) {
   batch.forEach((tuple, i) => {
     if (isDisplay(tuple)) {
       display.push(tuple)
-      displayIndices.push(i)
+      displayIndices.push(indices?.[i] ?? i)
     } else {
       edits.push(tuple)
-      editIndices.push(i)
+      editIndices.push(indices?.[i] ?? i)
     }
   })
   const resolve = (path) => assets?.find((a) => a.name === path)?.data ?? imagePath(path)
@@ -264,8 +370,11 @@ async function boot() {
         })
       queued = tail
     }
+    if (Array.isArray(msg) && Array.isArray(msg[0]))
+      Promise.resolve(job).then(refreshLibrary, () => {})
     return job
   }
+  const refreshLibrary = setupLibrary(history)
   window.mm = dispatch
   webmcp = await registerWebMCP(dispatch, guide, window, painted)
   const hot = import.meta.hot

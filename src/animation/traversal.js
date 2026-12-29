@@ -120,7 +120,9 @@ export function terrainAnimation(player, height, pivot) {
               const sample = g.support((x - origin.x) / height, (z - origin.z) / height)
               return {
                 lift: (sample.height - g.walkHeight) * height,
-                normal: sample.grade ? new Vector3(0, 1, sample.grade).normalize() : null,
+                normal:
+                  sample.normal ??
+                  (sample.grade ? new Vector3(0, 1, sample.grade).normalize() : null),
               }
             }
           : null,

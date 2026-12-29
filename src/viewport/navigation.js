@@ -146,12 +146,13 @@ export function navigation(
     )
       return
     const key = e.key.toLowerCase()
+    if (document.querySelector('#library')?.open) return
     if (key === '?') {
       e.preventDefault()
       if (!e.repeat) help.open ? help.close() : help.showModal()
       return
     }
-    if (help.open) return
+    if (help.open || document.body.classList.contains('in-play')) return
     const v = active()
     const direction = directions[key]
     if (direction || ['+', '=', '-'].includes(key)) {

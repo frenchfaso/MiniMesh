@@ -1,3 +1,5 @@
+import { generate } from '../src/terrain/field.js'
+import { worldSurface } from '../src/terrain/world.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, Vector3 } from 'three'
@@ -339,5 +341,45 @@ test('gamepad Start, sticks, action, disconnection, remap and exit restore scene
     assert.deepEqual(project.components('player').p, [2, 0, 0])
     assert.deepEqual(camera.position.toArray(), [1, 2, 3])
     assert.equal(camera.fov, 45)
+  }
+  for (const authored of [false, true]) {
+    const rows = [
+      ['scene', 'Level'],
+      ['node', 'ground'],
+      ['add', 'ground', 'terrain', { size: 32 }],
+      ['stamp', 'ground', 'base', { at: [0, 0], radius: 7, level: 2 }],
+    ]
+    if (authored) rows.push(['node', 'player', null, [1, 0, 0]], ['add', 'player', 'firstPerson'])
+    const state = editProject(
+      { items: [], recipe: [], palette: new Map() },
+      rows,
+      rows.map((_, i) => i),
+    )
+    project = instantiate(state, () => null)
+    const { entry } = project.land
+    project.ground = worldSurface(generate(entry.components.terrain, entry.stamp), project)
+    world.clear()
+    world.add(project.root)
+    const tree = project.tree()
+    mode.refresh()
+    assert.equal(elements['#controller'].hidden, false)
+    pad.axes = [0, 0, 0, 0]
+    mode.start()
+    assert.equal(mode.info().player, authored ? 'player' : '@visitor')
+    assert.deepEqual(mode.info().terrain.position, [authored ? 1 : 0, 2.9, 0])
+    pad.buttons[1].pressed = true
+    tick()
+    assert.equal(mode.info().terrain.state, 'air')
+    pad.buttons[1].pressed = false
+    for (let i = 0; i < 30; i++) tick()
+    assert.equal(mode.info().terrain.state, 'ground')
+    pad.axes = [0, -1, 0, 0]
+    tick()
+    assert.ok(mode.info().terrain.position[2] < 0)
+    mode.exit()
+    assert.deepEqual(project.tree(), tree)
+    if (authored) assert.deepEqual(project.components('player').p, [1, 0, 0])
+    assert.deepEqual(camera.position.toArray(), [1, 2, 3])
+    assert.equal(layout, 'quad')
   }
 })

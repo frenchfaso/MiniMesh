@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import { bridge } from './tools/bridge.js'
 
 const files = {
+  'FFLATE-LICENSE.txt': ['docs/fflate-license.txt', 'text/plain'],
   'XATLAS-LICENSE.txt': ['node_modules/xatlas-wasm/LICENSE', 'text/plain'],
   'XATLAS-NOTICE.txt': ['node_modules/xatlas-wasm/NOTICE', 'text/plain'],
   'BVH-LICENSE.txt': ['node_modules/three-mesh-bvh/LICENSE', 'text/plain'],

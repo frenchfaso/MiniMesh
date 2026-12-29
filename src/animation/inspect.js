@@ -76,6 +76,21 @@ export function inspectMotion(animation, op, options = {}) {
     throw Error('Create a rig or clip first')
   }
   const rig = animation.rig
+  if (animation.external) {
+    if (op === 'animation')
+      return {
+        imported: true,
+        clips: (clip === undefined ? [...animation.clips.values()] : [animation.clip(clip)]).map(
+          ({ name, duration }) => [name, duration],
+        ),
+      }
+    if (op === 'rig')
+      return {
+        imported: true,
+        bones: [...rig.nodes.values()].filter((o) => o.isBone).map((o) => o.name),
+      }
+    throw Error('Use play, seek or sheet for an imported clip')
+  }
   if (op === 'animation') return structuredClone(animation.describe(clip))
   if (op === 'rig') {
     if (!id) return rig.describe()

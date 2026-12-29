@@ -2,44 +2,48 @@
 
 ## Start
 
-`mm_query` → `{"op":"start"}` once. For scene + focused help add `"topic":"mesh"`. For help alone use `{"op":"help","topic":"mesh"}`. See `techniques` for recipes, `commands` for signatures.
+Call `mm_query({"op":"start"})` once. Add topic for a guide. Use `{"op":"help","id":"mesh bev stats"}` for signatures (? optional), topic techniques for workflows or commands for all tuples.
+
+Topic → mm_exec edits or mm_view previews. After | use mm_query op.
 
 ```text
-basics        status list get help start batch
-meta          sphere box capsule cylinder cone torus blend res freeze
-mesh          mesh loft ex edit bev sub
-character     reference → silhouette → skin
-transform     set move rotate scale copy mirror array del clear
-materials     mat paint layer materials
-pbr           pbr check (map_generation for prompts)
-textures      image images atlas map uv project
-view          mm_view view camera light guides reset frame shade overlay ortho pan zoom lod
-refs          ref fitrefs refs
-stats         stats (rest bounds)
-animation     clip keys drop bake unrig
-rig           bone parent pivot autorig
-poses         pose poses flip
-ik            ik pole limit
-constraints   lookat follow attach pin distance copyrot
-deformation   skin weights morph
-motion        sine spin bounce spring path mix walk reach grab
-retarget      retarget
-diagnostics   fix
-playback      play seek pause stop sheet debug
-scenes        scene instance node add on remove unload tree components
-nodes         nodes thirdPerson firstPerson fly car
-controller    controller gamepads
-export        asset mm_export recipe glb gltf (async, density, compact)
-recovery      undo redo
+basics | start help batch status list get
+meta sphere box capsule cylinder cone torus blend res freeze
+mesh mesh loft ex edit bev sub
+character sheet → silhouette → skin
+transform set move rotate scale copy mirror array del clear
+materials mat paint layer | materials
+pbr pbr (map_generation for prompts) | check
+textures atlas map uv project mm_view image | images
+view mm_view view camera light guides reset frame shade overlay ortho pan zoom lod
+refs mm_view ref fitrefs | refs
+stats | stats
+animation clip keys drop bake unrig | animation
+rig bone parent pivot autorig | rig
+poses pose poses flip | pose
+ik ik pole limit
+constraints lookat follow attach pin distance copyrot
+deformation skin weights morph | weights
+motion sine spin bounce spring path mix walk reach grab
+retarget retarget
+diagnostics fix | diagnostics
+playback mm_view play seek pause stop sheet debug | playback
+scenes scene instance node add on remove unload | tree components
+nodes add presets (thirdPerson firstPerson fly car) | nodes
+controller mm_view controller | gamepads
+terrain stamp scatter | terrain ground ray route
+library save open import source(replay) mm_view files | assets
+export asset or mm_export(glb gltf recipe minimesh) | recipe
+recovery undo redo
 ```
 
-**First pass** · `mm_exec` on an empty scene. Bare shapes fuse. Use mesh for parts. +Y up, +Z front, XYZ degrees, box ±1. "." targets the last part in this batch.
+**First pass** · mm_exec on an empty scene. Bare shapes fuse. +Y up, +Z front, XYZ degrees, box ±1. "." = last part.
 
 ```json
-{"commands":[["mesh","shell","box",null,[1,0.65,0.5]],["bev",".",0.2],["sub",".",2],["frame"]]}
+{"commands":[["mesh","shell","box"],["bev",".",0.2],["sub",".",2],["frame"]]}
 ```
 
-Batch one visual pass with `mm_exec`. Adjust cameras or playback with `mm_view`. Screenshot this tab, refine by ID. Before reload use `mm_export` with `{"format":"recipe"}`.
+Screenshot this tab. Reuse @assets. Save before reload.
 
 ## Recovery
 
@@ -75,14 +79,16 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 | Plant feet, reach | Target and pole | `ik` |
 | Walk, idle | Generate cycle, layer motion | `motion` |
 | Timing, contacts | Sheet then diagnostics | `playback` |
+| Build terrain | Sculpt and paint a level, scatter models, check paths and Play | `terrain` |
+| Reuse or import | Find @assets, stage files, import, save or open | `library` |
 | Compose levels | Reuse models, attach input, motion and camera | `scenes` |
-| Playtest | In-place clips in gym | `controller` |
+| Playtest | Walk terrain or test in-place clips in the gym | `controller` |
 
 Block out the silhouette. Check width in front, depth from left and offsets from top. Fix proportions with set before editing faces or vertices. Inspect the back with camera before export.
 
 ## Character
 
-1. **Calibrate first** · Import the sheet via the logo and query images. See `refs` for crop, center and fitrefs. Align feet and eye height across front and side views. Scale both from the same landmarks. Avoid frame while tracing.
+1. **Calibrate first** · Stage the sheet (library), then query images. See `refs` for crop, center and fitrefs. Align feet and eye height across front and side views. Scale both from the same landmarks. Avoid frame while tracing.
 2. **Check the silhouette** · Block out pelvis, head and extremities. Compare front width/height and side profile with xray, then clay. Inspect top and underside before detailing.
 3. **Choose topology** · Use loft for spines and tails. Extend faces with loft from a connected patch for continuous skin. Use a mirrored brush for proportion changes. See `mesh`. Keep articulated jaws independent. Fields fuse only within one group. Check joints at extreme poses before final textures.
 4. **Separate markings from relief** · Use a side drawing for pigment, a tileable triplanar layer for normal and roughness, and a top layer with up for the crown. For new sheets read `map_generation`. For aligned channels and checks read `pbr`.
@@ -150,8 +156,9 @@ Compare the same beveled cage at levels 0, 1 and 2 from left to right in front v
 
 ## Basics
 
-`mm_query` reads this tab. Start includes status and a map. Add topic to replace the map. Parts group IDs by mode.shape. For long inventories use list or animation. When nodes are present, query tree for instances even if n is zero. Status gives n local items, tri triangles including instances, history counts, layout, renderer and playback.
+`mm_query` reads this tab. Start includes status and a map. Add topic to replace the map. Parts group IDs by mode.shape. For long inventories use list or animation. When nodes are present, query tree for instances even if n is zero. Status gives n local editable items (0 for imported models), tri triangles including instances, history counts, layout, renderer and playback.
 
+- `{"op":"help","topic":"mesh"}` returns the mesh guide. For just the syntax, `{"op":"help","id":"mesh bev stats"}` accepts 1–12 operation names and returns tool, arguments and help topic per match. Use named fields for mm_query and positional tuples inside commands for mm_exec and mm_view. Pose and weights have both read and edit forms.
 - `{"op":"batch","queries":[{"op":"stats","top":3},{"op":"get","id":"shell"}]}` returns 1–8 reads in order. No nesting.
 - `{"op":"get","id":"shell","kind":"face","ids":[0,4]}` returns rows starting with row ID, then vertex indices (vertex rows give XYZ). Kinds vertex, edge, face. Omit kind and ids for a summary. Omit ids for all rows up to 256. Larger results give a count unless you set `"inline":true`.
 - `mm_exec` accepts up to 256 scene items. IDs match `[A-Za-z0-9_.-]{1,60}`, case sensitive, unique. "." targets the last touched part in this batch. After a scene switch or at batch start it defaults to the last part in that scene. Prefer IDs across passes. Omit trailing defaults, skip slots with null.
@@ -165,7 +172,7 @@ For decals or rigging, query `{"op":"stats","id":"Helmet","rest":true}` on the s
 
 Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For detailed counts:
 
-- `{"op":"stats"}` gives scene totals. `n` counts meshes and fields across all instances. Repeated instances count once per placement. Ranked instance rows include their node path. Open a source scene to inspect a part by ID. `groups` counts field groups. `surfaces` counts rendered meshes including each nonempty group once.
+- `{"op":"stats"}` gives scene totals. `n` counts meshes and fields across all instances. Repeated instances count once per placement. Ranked instance rows include their node path. Imported models count their mesh surfaces and rank as one row per placement. Open a source scene to inspect a part by ID. `groups` counts field groups. `surfaces` counts rendered meshes including each nonempty group once.
 - `{"op":"stats","id":"Helmet"}` gives one mesh with its current `sub` level. For a field ID the result describes the **entire fused group**, including its field count. Never add results for fields in the same group.
 - `{"op":"stats","top":5}` adds up to five surfaces ranked by triangles. Use either `id` or `top`. Try lowering `sub` on a costly part, compare at target size and undo if the silhouette suffers.
 
@@ -217,7 +224,7 @@ See `pbr` for textured finishes. Use `mm_exec` to define or patch a shared MeshS
 
 Choose the smallest set that reads at game distance. Use `mat` for uniform surfaces, `pbr` for one textured finish, `atlas` for a sheet of finishes or details. For a hero sheet use `map_generation` for layout and aligned image prompts. For repeatable microdetail use tileable patterns with a triplanar layer.
 
-- Import PNGs together via the browser file chooser on the MiniMesh logo. Query `{"op":"images"}` for IDs. No upload server needed. See `textures` for alternatives.
+- Stage PNGs together via files (help library). Query `{"op":"images"}` for IDs. No upload server needed. See `textures` for alternatives.
 - `["pbr","coat","$color","$normal","$rough",0]` defines or replaces a finish. Only color is required. Skip normal with null. Roughness and metalness each accept a map or 0–1. Use 0 for paint, 1 for bare metal and a mask for mixed surfaces. Patch with `["mat","coat",{"normalScale":0.65}]`.
 - For aligned sheets use identical dimensions and layout. Only color is required. Cells share the crop across maps, including projected normals on mirrored details.
 
@@ -254,7 +261,7 @@ See `pbr` for aligned multichannel sheets. Use a named atlas for a sheet, a map 
 - Grid cells run left to right from the top. Supply columns and complete rows, null skips a tile. For irregular sheets use `["atlas","kit","$sheet",{"vent":[10,20,80,40]}]` in top-left pixels [x,y,width,height]. Choose a unique ID. Use `$kit.vent` in PBR maps, masks or project and `$kit.full` for the whole sheet. Query images for names. Project crop is relative to the cell. Atlas declarations survive scene switches, clear removes them.
 - To map a layer separately, put `"uv":["box",2]` in its mask options. The layer and its bitmap mask share this mapping. Omit uv to inherit the base.
 
-1. **Import once.** Drop PNG, JPEG, BMP or WebP files on the tab or click the MiniMesh logo to upload (24 MiB per batch). Query `{"op":"images"}` for short IDs like `$oak`. Use upload IDs in image slots. Use atlas cells for material maps, masks and projections. For a same-origin URL send `["image","oak","./oak.png"]` via mm_view. Null releases the alias. Local images stay in this tab and embed in recipes. Prefer recipe download over returning large data URLs to the agent.
+1. **Import once.** Stage PNG, JPEG, BMP or WebP via files (help library). Query `{"op":"images"}` for short IDs like `$oak`. Use upload IDs in image slots. Use atlas cells for material maps, masks and projections. For a same-origin URL send `["image","oak","./oak.png"]` via mm_view. Null releases the alias. Local images stay in this tab and embed in recipes. Prefer recipe download over returning large data URLs to the agent.
 2. **Choose one mapping.** Tile a clean sample with triplanar (repeats per model unit). Use auto for a unique UV atlas. For an aligned drawing use project. Prefer unlit color without shadows or reflections.
 3. **Inspect and bake.** Layers, projections, auto, triplanar and generated maps use a shared 512 px preview atlas. Export inherits this size unless overridden. Check `shade` albedo, normal, roughness, metalness, ao or uv. Set `asset` textures for final quality. See export.
 
@@ -291,7 +298,7 @@ Batch these with reference settings. Only wireframe and xray accept custom shadi
 
 - front, top and left have visible guides. back, bottom and right accept `ref` for projection only. These opposite views reverse screen X for back/right and screen Y for bottom. Set views before projecting them. Preview opacity does not affect projection.
 
-Keep the perspective solid. Calibrate once in quad view. Send this input to mm_view. Use same-origin paths or raster data URLs. For local files click the logo, upload and query images. Replace the path with an ID like `$sheet`. CLI also accepts disk paths.
+Keep the perspective solid. Calibrate once in quad view. Send this input to mm_view. Use same-origin paths or raster data URLs. For local files use files (help library) and query images. Replace the path with an ID like `$sheet`. CLI also accepts disk paths.
 
 Example for a 3072×1024 PNG with square front, left and top panels. The same image is sent and decoded once per batch.
 
@@ -408,14 +415,43 @@ Name the current model once. Each later `scene` opens an existing definition or 
 
 - Start with `mm_view({"commands":[["controller"]]})`. Stop with `["controller",false]`. See `controller` for controls.
 - `instance scene id P? parent?` or `node id parent? P?` creates a group at local XYZ. Use null for root. Edit a source with `scene`, then reopen the level to refresh all instances. `remove id` drops a node subtree. `unload name` drops an unused inactive definition. `clear` resets the project.
-- `add id type options?` sets one component. thirdPerson expands to input (deadzone), motor (turn, jump, gravity, step, mantle, vault, roll), animator (clip slots, speed) and orbit (distance in character heights, fov, sensitivity). One controlled body per level. Put the other three on it or descendants. Animator must contain one animated instance. An orbit child's P offsets the aim point. Add gym (station) outside the motor for traversal.
+- `add id type options?` sets one component. thirdPerson expands to input (deadzone), motor (turn, jump, gravity, step, mantle, vault, roll), animator (clip slots, speed) and orbit (distance in character heights, fov, sensitivity). One controlled body per level. Put the other three on it or descendants. Third person needs one animated instance. First person can use an empty node. An orbit child's P offsets the aim point. Add gym (station) outside the motor for traversal.
 - `["add","zone","trigger",{"radius":3}]`, `["on","zone","enter",["move","door",[0,2,0]]]`. Trigger enter/exit uses player center. Motor emits jump/land in gyms. Actions move by XYZ or show by boolean. Signals reset on exit.
 - Query `tree` for scenes and [path,parent,source,...components], optional id limits the subtree. Query `components` with a path for settings and live position. Use `list` and `get` for local parts. The `stats` query includes instances. See `nodes` for presets and configuration. Save the project as recipe. Export GLB/glTF from a model scene.
+
+## Terrain
+
+Use one terrain node per level. Start in an empty tab. Local XZ in meters, Y up. Try this batch, then screenshot.
+
+```json
+{"commands":[["scene","Park"],["node","land"],["add","land","terrain",{"size":256,"seed":27,"relief":21,"scale":70}],["stamp","land","ridge",{"path":[[-90,-65],[-10,-54],[68,-80]],"width":8,"raise":25,"feather":40}],["stamp","land","camp",{"at":[0,0],"radius":9,"level":1,"feather":10,"clear":3}],["stamp","land","trail",{"path":[[0,0],[12,-20],[46,-36],[73,-35]],"width":4,"grade":true,"material":"dirt","feather":2,"clear":1}],["frame"]]}
+```
+
+- `terrain` component defaults to a flat 512 m square centered on its node. Cell 1 m, integer seed 0, relief 0, noise scale 100. Use 16–1024 cells per side (size/cell, power of two). Query nodes with id terrain. Keep geometry coarse and tile materials. For heavy edits use async.
+- `stamp node key spec` sets a named edit. Use at + radius, box [minXZ,maxXZ] or path of XZ points + full width. Pick raise (signed delta), level (local Y), smooth (1–8 passes) or grade:true (linear heights between path points). Optional material, feather outside in meters, clear as extra vegetation exclusion margin. Paint and clear also work alone. Reuse a key to replace in order, null to delete. Edit the source scene for instances.
+- Default surface names grass, rock, dirt, sand. Override them with mat. Or set terrain surface to e.g. `[["moss",4],["cliff",3,{"slope":[24,48]}],["snow",6,{"height":[30,50]}],["path",2]]`. Up to four [material,metersPerTile,rule?] rows. Base first. Later rows fade in by slope degrees and/or local height (reverse pairs fade out). Rows without rules after the base are paint-only. Use tileable color, normal and packed ORM maps (12 textures total). A material can also be an atlas cell like `$set.moss`. Explicit paint takes priority.
+- `["scatter","land","grove",{"source":"Tree","spacing":6,"scale":[0.7,1.3],"density":0.8,"material":"grass","maxSlope":30}]` distributes a static model scene, pivot at its foot. Only source and spacing are required. Seed and key stabilize candidates. Decorative only. Use explicit instances with snap and collider for solids. Replace or delete like stamp.
+- `mm_query` terrain gives bounds in Y, keys and per-view [visible patches, ground triangles]. Add id for one rule. ground takes points [[x,z],…] in world space, returns [height,nearestSampleSlope,material] or null. ray uses from/to XYZ and returns the first terrain or box hit. route takes world XZ endpoints and estimates four-neighbor reachability on bare ground using a 1.8 m walker and conservative box margins. It excludes jumps and stacked floors. Use `mm_view` with `["shade","top","slope"]`, walk (slope threshold), surface (layer palette) or solid.
+- Play via `mm_view` with `["controller"]`. Without a motor a temporary walker spawns near center. To choose the start, add firstPerson to a node. Without clips it walks at up to 5 m/s (animator.speed). Use `["add","hut","snap"]` for terrain-relative Y and `["add","hut","collider",{"box":[4,3,5],"offset":[0,1.5,0]}]` for solid full extents. Terrain replaces gym. Stop via `["controller",false]` or Esc. Save the project as a recipe, including source scenes and procedural rules.
+
+## Library
+
+1. Search first via `mm_query({"op":"assets","kind":"model","id":"pine"})`. Both filters optional. Kinds model, scene, texture, material, animation. Returns project scene names and up to 40 saved [name,kind,triangles?,size?] or [name,kind,partCount]. Pass next as offset. Use id `@pine` for details. Humans browse with B. Viewing previews leaves the editor unchanged.
+2. Use @name directly in a batch. For example, with pine and bark saved and a named level active, send `[["instance","@pine","a",[2,0,3]],["add","a","snap"],["mesh","log","box"],["paint","log","@bark"],["frame"]]`. Use a model or scene with instance, a static model with scatter, a material with paint, mat, layer or terrain, a texture in bitmap slots. Dependencies are copied into the recipe. Instances share one source per version.
+3. Save with `["save","Park v1"]` or select one material or base clip via `["save","bark",{"material":"wood"}]` or `["save","wave",{"clip":"Wave"}]`. Use `["retarget","@wave","Greet",{}]` on a compatible rig. Use true as third argument or replace:true in options only to overwrite intentionally.
+4. `["open","Park v1"]` replaces the project. Undo restores it. `["open","pine","Tree"]` adds a single scene to your named project. For a multi-scene prefab prefer instance. Use plain names with save/open, @name in reference slots. Use save, open and import alone in mm_exec.
+
+**Local files** · Use only authorized files. Send `mm_view({"commands":[["files"]]})` to arm the next logo click. Use the harness file chooser on the MiniMesh image, select all files together (96 MiB). Without file access ask for help. No server or base64 in tool calls.
+
+- For temporary images query images for $IDs. For persistence send `mm_exec({"commands":[["import"]]})`, then use @filename without extension. Repeating identical imports is safe. Use `["import",true]` only to replace. Prefer unique filename stems. Use the IDs returned by import if names collide. A common prefix with _albedo, _normal, _roughness, _metallic or _orm creates a PBR material automatically, e.g. @rock. Keep channels aligned. HDR works with light.
+- Prefer GLB. Also accepts glTF, OBJ + MTL and FBX. Include referenced images and .bin with unique filenames. External network resources are unavailable. Imported models retain hierarchy and supported clips. Open a model and query animation, then play, seek or sheet. Play Mode loops the first imported clip on instances. For static models with one material per mesh use `["open","pine","Tree","editable"]` to bake transforms into editable triangle cages. Check UVs and finishes. Use instance for rigs. The source tuple is for replay only.
+- Browser storage is local to this origin. Export format minimesh to transfer the compact project with embedded dependencies. Import .minimesh or self-contained MiniMesh recipe JSON through files, then open by name. Camera and preview settings stay local.
 
 ## Nodes
 
 `mm_query({"op":"nodes"})` lists types. Add `id:"car"` for its expansion and defaults, or `id:"drive"` for units and ranges. `components` with node path reads live settings. See `scenes` to create instances.
 
+- For outdoor levels see `terrain`. First person also works on an empty node without clips.
 - In `mm_exec`, use `["add","player","thirdPerson"]` or `firstPerson` on an instance with in-place clips. Left stick/WASD moves, right stick/drag looks. First person hides the body and strafes. See `controller` for actions.
 - `["add","ship","fly",{"flight":{"speed":12}}]` moves relative to view. Q/E or shoulders descend/ascend. Shift/south boosts. No collisions.
 - `["add","kart","car",{"drive":{"steer":2},"orbit":{"distance":5}}]` drives with W/S or RT/LT, steers with A/D or left stick. Space/south brakes. Arcade movement uses gym obstacles when present. Both vehicles need visible geometry, no clips.
@@ -453,11 +489,13 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 
 ## Export
 
+Use format minimesh for a portable project archive. See library for import.
+
 - **Slow operations** · Add `"async":true` at the top level of mm_exec or mm_export. The reply contains job and state. Poll `mm_query({"op":"status"})` for the latest job in this tab. During running, phase and optional progress (0–1 within the current bake) replace scene stats. Wait for done + result or failed + error before editing. Never resubmit a running job. Confirm downloads.
 - **Detail priority** · `["asset",{"textures":2048,"density":{"Skull":2}}]` requests twice the linear texel density relative to other parts within the same atlas. Use mesh IDs or field group names. Range 0.25–4, default 1. Also accepted by mm_export with textures. Inspect check after building. Smaller parts may lose detail.
 - **Editable snapshot** · `mm_export({"format":"recipe","compact":true})` keeps current cages, fields, used finishes and sheets, motion, scene definitions and final asset settings. Drops modeling history and unused materials. Explicit cages can be larger than short procedural recipes. Omit compact to retain the construction sequence. JS/CLI equivalent `["recipe","compact"]`.
 
-- For scenes with nodes, save the whole project as a recipe. For GLB/glTF query `tree`, then open the source model with `["scene","Hero"]` using its actual name.
+- For scenes with nodes, use minimesh for a portable project or recipe for JSON. For GLB/glTF query `tree`, then open the source model with `["scene","Hero"]` using its actual name.
 - Edit one finish at a time after the first bake. MiniMesh reuses the most recent atlas for up to two idle minutes. `assets[].baked` counts surfaces shaded in that build. Geometry, rest transforms, resolution or layout changes can require a full bake.
 - Download textured recipes via `mm_export` with `{"format":"recipe"}`. Each embedded image is stored once and reused by name. Replay the entire batch including atlas declarations. Avoid returning base64 to the agent.
 
@@ -470,7 +508,7 @@ In another empty scene, extrude a box, taper its top face and smooth the cage:
 
 All clips are baked into GLB and glTF from rest, including constraints, skinning and morph weights. `["bake",30,0.00001]` sets samples per second (1–120) and key reduction tolerance (0–0.1, radians for rotations). Increase fps for fast spins and brief contacts. Step transitions use closely spaced samples. Set looping in your player. Recipes stay separate and preserve editable controls.
 
-`mm_export({"format":"glb","name":"Model"})` requests a local browser download. Use glb for binary, gltf for self-contained glTF 2.0 JSON, recipe for editable JSON. Optional name is a filename stem. The reply gives filename, bytes and per-level triangle counts for optimized exports. Verify the browser download. `mm_query({"op":"recipe"})` returns the replay batch (starts with clear) up to 16,384 JSON characters. Larger replies give a tuple count and export hint. Set `inline:true` only if you need the full payload in context. Keep reference setup separately. Camera, guide and preview style settings are excluded.
+`mm_export({"format":"glb","name":"Model"})` requests a local browser download. Use glb for binary, gltf for self-contained glTF 2.0 JSON, recipe for editable JSON. Optional name is a filename stem. The reply gives filename, bytes and per-level triangle counts for optimized exports. Verify the browser download. `mm_query({"op":"recipe"})` returns the replay batch (starts with clear) up to 16,384 JSON characters. Larger replies and recipes with embedded data give a tuple count and export hint. Set `inline:true` only if you need the full payload in context. Keep reference setup separately. Camera, guide and preview style settings are excluded.
 
 ## Fallback
 

@@ -38,9 +38,7 @@ export async function registerImage(id, src) {
 export async function inventory() {
   await pending
   if (failure) {
-    const message = failure
-    failure = null
-    throw Error(message)
+    throw Error(failure)
   }
   return Array.from(files.values(), (v) => v.info)
 }
@@ -57,14 +55,28 @@ function read(file) {
     reader.readAsDataURL(file)
   })
 }
+let inbox = []
+export async function selection() {
+  await pending
+  if (failure) throw Error(failure)
+  return inbox
+}
+// File access is explicitly staged by the harness. Staging never edits a
+// model or persists a library entry. Temporary image IDs stay tab-local.
 function add(list) {
+  inbox = []
   pending = pending
     .then(async () => {
       failure = null
-      if (list.reduce((sum, f) => sum + f.size, 0) > 24 * 1024 * 1024)
-        throw Error('Import up to 24 MiB at a time')
+      if (list.reduce((sum, f) => sum + f.size, 0) > 96 * 1024 * 1024)
+        throw Error('Import up to 96 MiB at a time')
       const staged = new Map()
+      const batch = []
       for (const f of list) {
+        if (!/\.(png|jpe?g|bmp|webp|hdr)$/i.test(f.name)) {
+          batch.push({ file: f })
+          continue
+        }
         const stem =
           f.name
             .replace(/\.[^.]*$/, '')
@@ -72,13 +84,32 @@ function add(list) {
             .slice(0, 54) || 'image'
         let id = stem
         for (let n = 2; files.has(id) || staged.has(id); n++) id = stem + '_' + n
-        staged.set(id, await entry(id, await read(f)))
+        const value = await entry(id, await read(f))
+        staged.set(id, value)
+        batch.push({ file: f, ...value })
       }
       for (const [id, value] of staged) files.set(id, value)
+      inbox = batch
     })
     .catch((e) => {
       failure = e.message
     })
+}
+export function armTransfer() {
+  pending = pending.then(() => {
+    inbox = []
+    failure = null
+  })
+  const logo = document.querySelector('#logo')
+  logo.dataset.transfer = ''
+  logo.title = 'Choose files for the agent'
+  logo.onclick = () => {
+    logo.onclick = null
+    delete logo.dataset.transfer
+    logo.removeAttribute('title')
+    document.querySelector('#images').click()
+  }
+  return 'Click the MiniMesh logo once with the harness file chooser, then run import or query images.'
 }
 export function setupImport() {
   const picker = document.querySelector('#images')
@@ -86,9 +117,7 @@ export function setupImport() {
     add([...picker.files])
     picker.value = ''
   }
-  window.addEventListener('dragover', (e) => e.preventDefault())
-  window.addEventListener('drop', (e) => {
-    e.preventDefault()
-    add([...e.dataTransfer.files])
-  })
+  // Prevent the browser from navigating away if files are dropped by mistake.
+  for (const event of ['dragover', 'drop'])
+    window.addEventListener(event, (e) => e.preventDefault())
 }

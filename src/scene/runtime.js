@@ -11,6 +11,9 @@ export function instantiate(state, mount) {
     zones = [],
     links = []
   const roles = new Map()
+  const anchors = [],
+    solids = []
+  let land
   function build(name, parent, parentPath, depth) {
     const prefix = parentPath ? parentPath + '/' : ''
     check(depth <= 32, 'Scene nesting exceeds 32 levels')
@@ -30,7 +33,12 @@ export function instantiate(state, mount) {
       const entry = { ...n, path, object, owner: n.parent ? prefix + n.parent : parentPath }
       nodes.set(path, entry)
       for (const type of Object.keys(n.components)) {
-        if (type === 'trigger') zones.push(entry)
+        if (type === 'terrain') {
+          check(!land, 'One terrain per active level')
+          land = { entry, def }
+        } else if (type === 'snap') anchors.push(entry)
+        else if (type === 'collider') solids.push(entry)
+        else if (type === 'trigger') zones.push(entry)
         else {
           check(!roles.has(type), 'Only one active ' + type + ' component')
           roles.set(type, entry)
@@ -46,6 +54,7 @@ export function instantiate(state, mount) {
     camera = cameras.find((k) => roles.has(k))
   const body = roles.get(motor),
     course = roles.get('gym')
+  check(!land || !course, 'Use terrain or gym in a level')
   let controls
   const inside = (obj, parent) => {
     for (let o = obj; o; o = o.parent) if (o === parent) return true
@@ -71,7 +80,10 @@ export function instantiate(state, mount) {
       const candidates = actors.filter(
         (a) => inside(a.object, roles.get('animator').object) && a.animation.clips.size,
       )
-      check(candidates.length === 1, 'Animator needs one character with clips')
+      check(
+        candidates.length === 1 || (name === 'firstPerson' && !candidates.length),
+        'Animator needs one character with clips',
+      )
       actor = candidates[0]
     }
     check(!course || !inside(course.object, body.object), 'Gym must be outside the motor')
@@ -84,6 +96,13 @@ export function instantiate(state, mount) {
       [...roles.keys()].every((k) => k === 'gym'),
       'Add a motor to the player',
     )
+  if (land) {
+    check(!body || !inside(land.entry.object, body.object), 'Terrain must be outside player')
+    for (const n of anchors)
+      check(!inside(land.entry.object, n.object), 'Cannot snap terrain to itself')
+    for (const n of solids)
+      check(!body || !inside(n.object, body.object), 'Static collider inside motor')
+  }
   for (const {
     object,
     event,
@@ -99,6 +118,7 @@ export function instantiate(state, mount) {
     const target = local.get(id)
     check(!body || !inside(body.object, target), 'Cannot move or hide the player through a signal')
     check(!course || !inside(course.object, target), 'Cannot move or hide the gym through a signal')
+    check(!land || !inside(land.entry.object, target), 'Cannot move or hide terrain via signal')
     object.addEventListener(event, () => {
       if (op === 'show') target.visible = value
       else target.position.add(new Vector3().fromArray(value))
@@ -106,9 +126,9 @@ export function instantiate(state, mount) {
   }
   const point = new Vector3()
   function update(position, from, to, jumped) {
-    if (jumped && from === 'ground' && to === 'air') body.object.dispatchEvent({ type: 'jump' })
+    if (jumped && from === 'ground' && to === 'air') body?.object.dispatchEvent({ type: 'jump' })
     if (from === 'air' && (to === 'ground' || to === 'roll'))
-      body.object.dispatchEvent({ type: 'land' })
+      body?.object.dispatchEvent({ type: 'land' })
     for (const z of zones) {
       const near =
         z.object.getWorldPosition(point).distanceTo(position) <= (z.components.trigger.radius ?? 1)
@@ -120,7 +140,7 @@ export function instantiate(state, mount) {
   }
   function reset() {
     for (const n of nodes.values()) {
-      n.object.position.fromArray(n.p)
+      n.object.position.fromArray(n.rest ?? n.p)
       n.object.rotation.set(0, 0, 0)
       n.object.visible = true
       n.inside = false
@@ -143,11 +163,16 @@ export function instantiate(state, mount) {
       p: xyz(n.object.position),
       visible: n.object.visible,
       ...n.components,
+      ...(n.stamp?.size && { stamp: [...n.stamp.keys()] }),
+      ...(n.scatter?.size && { scatter: [...n.scatter.keys()] }),
       ...(n.signals.length ? { on: n.signals } : {}),
     })
   }
   return {
     root,
+    land,
+    anchors,
+    solids,
     body,
     controls,
     course,

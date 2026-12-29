@@ -52,6 +52,8 @@ test('help topics match the agent guide and return just the requested section', 
     'diagnostics',
     'playback',
     'scenes',
+    'terrain',
+    'library',
     'nodes',
     'controller',
     'examples',
@@ -464,4 +466,55 @@ test('every JSON batch in the guide passes the advertised WebMCP entry point', a
     }
   }
   assert.throws(() => api.mm_exec.execute({ commands: [['pbr', 'paint']] }), /help: pbr/)
+})
+
+test('focused help routes edits, previews and reads without fetching the manual', async () => {
+  const { mm_query: q, mm_exec } = tools()
+  const lookup = (id) => q.execute({ op: 'help', id })
+  const quick = await lookup('mesh bev stats')
+  assert.match(quick, /mm_exec mesh id shapeOrCage/)
+  assert.match(quick, /mm_query stats id\? top\? rest\?/)
+  assert.ok(quick.length < 150)
+  assert.equal(quick, await lookup('mesh, bev stats mesh'))
+  assert.match(await lookup('pose'), /mm_exec pose .*\nmm_query pose /)
+  assert.match(await lookup('files import'), /mm_view files \(library\)\nmm_exec import .*alone/)
+  assert.match(await lookup('frame'), /last in mm_exec/)
+  await assert.rejects(lookup('missing'), /Unknown operation.*start/)
+  await assert.rejects(lookup('   '), /1–12/)
+  assert.throws(() => mm_exec.execute({ commands: [['ground']] }), /mm_query ground points/)
+  const { op, topic } = q.inputSchema.properties
+  for (const name of op.enum) {
+    const sig = (await lookup(name))
+      .split('\n')
+      .find((row) => row.startsWith('mm_query ' + name + ' '))
+    assert.ok(sig && topic.enum.includes(sig.match(/\((\w+)\)$/)[1]), name)
+  }
+})
+test('batch mistakes point to the named fields instead of silently ignoring filters', async () => {
+  const { mm_query: q } = tools()
+  await assert.rejects(
+    q.execute({
+      op: 'batch',
+      queries: [
+        { op: 'help', id: 'move' },
+        { op: 'assets', type: 'model' },
+      ],
+    }),
+    /#2 Unexpected type.*assets id\? kind\?/,
+  )
+  await assert.rejects(
+    q.execute({ op: 'batch', id: 'a', queries: [{ op: 'list' }] }),
+    /inside each/,
+  )
+  await assert.rejects(q.execute({ op: 'help', id: 'mesh', topic: 'animation' }), /topic.*id/)
+})
+test('even small embedded models stay out of default recipe responses', async () => {
+  const recipe = [
+    ['source', { name: 'wedge.obj', data: 'data:application/octet-stream;base64,YQ==' }],
+  ]
+  const { mm_query: q } = tools(() => recipe)
+  const result = await q.execute({ op: 'recipe' })
+  assert.equal(result.tuples, 1)
+  assert.doesNotMatch(JSON.stringify(result), /base64/)
+  assert.deepEqual(await q.execute({ op: 'recipe', inline: true }), recipe)
 })

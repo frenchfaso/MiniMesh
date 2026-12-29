@@ -1,3 +1,4 @@
+import { terrainOptions, range, collider } from '../terrain/schema.js'
 import { slots } from '../animation/controller.js'
 import { check, identifier, record, finite } from '../animation/schema.js'
 import { stations } from '../animation/gym.js'
@@ -8,6 +9,7 @@ const base = {
   motor: [
     'Character turn response /s, jump in heights/s and gravity in heights/s². Step and mantle are rise limits in body heights. Vault crosses narrow obstacles up to its rise limit. Roll sets the minimum drop for a running landing roll. Zero disables each assist.',
     {
+      slope: [45, 1, 89],
       turn: [16, 0.1, 100],
       jump: [3.15, 0.1, 15],
       gravity: [7.5, 0.1, 50],
@@ -48,6 +50,12 @@ const base = {
     'Sphere centered on this node. Emits enter/exit when the player center crosses radius in scene units.',
     { radius: [1, 0.001, 1e5] },
   ],
+  terrain: [
+    'Heightfield centered on local XZ. Size, cell, relief and noise scale in meters. Optional surface rows [material,meters,rule?]. See help terrain.',
+    range,
+  ],
+  snap: ['Place node on ground, adding local Y as height offset.', {}],
+  collider: ['Static box with full XYZ dimensions and optional local center offset.', {}],
   gym: ['Height-scaled course. Station selects the spawn lane.', {}],
 }
 const presets = {
@@ -87,6 +95,8 @@ export function configure(type, options = {}) {
     return Object.fromEntries(parts.map((k) => [k, configure(k, options[k])[k]]))
   }
   const params = defaults(type)
+  if (type === 'terrain') return terrainOptions(options, params)
+  if (type === 'collider') return collider(options)
   for (const [k, v] of Object.entries(options)) {
     const range = Object.hasOwn(base[type][1], k) && base[type][1][k]
     const valid =
@@ -131,6 +141,12 @@ export function catalog(id) {
       defaults: configure(id),
       extend:
         'Pass nested overrides, or add each listed component separately. Query nodes by component id for ranges.',
+    }
+  if (id === 'collider')
+    return {
+      use: ['add', 'id', 'collider', { box: [1, 1, 1] }],
+      description: base.collider[0],
+      defaults: { offset: [0, 0, 0] },
     }
   const params = defaults(id)
   return {

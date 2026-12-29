@@ -13,6 +13,7 @@ for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
 }
 for (const file of [
   'LICENSE.txt',
+  'FFLATE-LICENSE.txt',
   'XATLAS-LICENSE.txt',
   'XATLAS-NOTICE.txt',
   'BVH-LICENSE.txt',

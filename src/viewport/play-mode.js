@@ -1,4 +1,5 @@
-import { Box3, Vector3, Spherical } from 'three'
+import { CharacterMotor } from '../animation/motor.js'
+import { Box3, Group, Vector3, Spherical } from 'three'
 import { configure } from '../scene/nodes.js'
 import { Vehicle } from '../scene/vehicle.js'
 import { Controller, keys, input } from '../animation/controller.js'
@@ -7,6 +8,33 @@ import { activeGamepad } from './gamepads.js'
 import { Gym, stations } from '../animation/gym.js'
 import { terrainAnimation } from '../animation/traversal.js'
 import { createGymView } from './gym.js'
+
+// A bare terrain can be played without authoring or saving a player.
+function visitor(project) {
+  const object = new Group()
+  const config = configure('firstPerson')
+  object.position.copy(project.ground.spawn(config.motor.slope))
+  return {
+    ...project,
+    controls: 'firstPerson',
+    body: { object, path: '@visitor' },
+    config,
+  }
+}
+class Walker {
+  controls = 'firstPerson'
+  map = {}
+  time = 0
+  velocity = 0
+  constructor(speed = 5) {
+    this.speed = speed
+  }
+  tick(dt, state) {
+    const elapsed = dt * (state.pressed.has('slow') ? 0.25 : 1)
+    this.time += elapsed
+    return this.speed * elapsed * Math.hypot(...state.move)
+  }
+}
 
 const stationNames = Object.keys(stations)
 const jumpSlot = 'b'
@@ -83,7 +111,13 @@ export function createPlayMode({
           facing: round((yaw * 180) / Math.PI),
           orbit: round((cameraAngle() * 180) / Math.PI),
           gamepad: !!gamepad(),
-          gym: gym
+          ...(runtime?.ground && {
+            terrain: {
+              position: xyz(point.copy(center).add(offset)),
+              state: gym?.state ?? 'flight',
+            },
+          }),
+          gym: gym?.station
             ? {
                 station: gym.station,
                 state: gym.state,
@@ -98,7 +132,7 @@ export function createPlayMode({
   function exit() {
     if (!player) return
     player = null
-    const leavingGym = !!gym
+    const leavingGym = !!stage || !!gym?.station
     runtime?.reset()
     stage?.dispose()
     terrain = stage = gym = previewClip = null
@@ -110,9 +144,12 @@ export function createPlayMode({
     target.copy(saved.target)
     camera.copy(saved.camera)
     if (saved.pose) animation().restore(saved.pose)
-    else animation()?.reset()
+    else if (leavingGym) animation()?.reset()
     world.visible = saved.visible
     toggle.setAttribute('aria-pressed', 'false')
+    toggle.setAttribute('aria-label', 'Play Mode')
+    toggle.title = 'Play (Enter or Start)'
+    document.body?.classList.remove('in-play')
     label.hidden = true
     layout(saved.layout)
     saved = null
@@ -126,20 +163,29 @@ export function createPlayMode({
       exit()
       return
     }
-    const project = graph()
+    let project = graph()
+    if (project?.ground && !project.body) project = visitor(project)
     if (project && !project.body)
       throw Error('Add a controller preset to an instance. See help nodes')
     const actor = project?.body.object ?? sceneRoot
     const parts = project?.config ?? configure('thirdPerson')
     const driving = !!(parts.drive || parts.flight)
-    const a = driving ? null : animation()
-    if (!driving && !a?.clips.size) throw Error('Create a clip before entering Play Mode')
+    const walking = parts.eyes && !project?.actor
+    const a = driving || walking ? null : animation()
+    if (a?.external) throw Error('Use play, seek or sheet for imported clips. See help library')
+    if (!driving && !walking && !a?.clips.size)
+      throw Error('Create a clip before entering Play Mode')
     // Use stable rest bounds even when invoked in the middle of a jump or turn.
     const pose = saved ? saved.pose : a?.capture()
     let bounds = saved?.bounds
     if (!bounds) {
       a?.reset()
-      bounds = new Box3().setFromObject(actor, true)
+      bounds = walking
+        ? new Box3().setFromCenterAndSize(
+            actor.getWorldPosition(new Vector3()).add(new Vector3(0, 0.9, 0)),
+            new Vector3(0.648, 1.8, 0.648),
+          )
+        : new Box3().setFromObject(actor, true)
       a?.restore(pose)
     }
     if (bounds.isEmpty()) throw Error('Play Mode requires a visible model')
@@ -161,9 +207,17 @@ export function createPlayMode({
         'Expected controls ' + (project?.controls ?? 'thirdPerson') + '. Set the preset via add',
       )
     if (driving && Object.keys(bindings).length) throw Error('Configure the vehicle via add')
-    const next = driving
-      ? new Vehicle(parts)
-      : new Controller(a, { ...parts.animator, ...bindings }, Math.max(0.01, size.y), controls)
+    if (walking && Object.keys(bindings).length)
+      throw Error('Use firstPerson animator.speed for an unrigged walker')
+    const floor =
+      project?.ground && !parts.flight
+        ? project.ground.motor(bounds.getCenter(new Vector3()), size.y, parts.motor)
+        : null
+    const next = walking
+      ? new Walker(parts.animator.speed)
+      : driving
+        ? new Vehicle(parts)
+        : new Controller(a, { ...parts.animator, ...bindings }, Math.max(0.01, size.y), controls)
     if (player) exit()
     saved = {
       layout: status().view,
@@ -190,16 +244,19 @@ export function createPlayMode({
           course === true ? 'start' : course,
           driving ? { step: 0, mantle: 0, vault: 0 } : config.motor,
         )
-      : null
+      : (floor ?? (walking ? new CharacterMotor({}, config.motor) : null))
 
     origin.set(0, 0, 0)
-    if (gym && runtime?.course) {
+    if (course && runtime?.course) {
       stage = createGymView(runtime.course.object, new Vector3(0, center.y, 0), height)
       stage.group.getWorldPosition(origin).sub(center)
       origin.y += height / 2
-    } else if (gym && world.parent?.isScene) stage = createGymView(world.parent, center, height)
+    } else if (course && world.parent?.isScene) stage = createGymView(world.parent, center, height)
     stamp = performance.now()
     toggle.setAttribute('aria-pressed', 'true')
+    toggle.setAttribute('aria-label', 'Stop Play Mode')
+    toggle.title = 'Stop (Esc)'
+    document.body?.classList.add('in-play')
     label.hidden = false
     spawnPlayer()
   }
@@ -208,7 +265,7 @@ export function createPlayMode({
     if (runtime?.course && gym?.station === 'start')
       gym.spawn(-origin.x / height, -origin.z / height)
     pivot.copy(center).sub(base)
-    terrain = vehicle ? null : terrainAnimation(player, height, pivot)
+    terrain = player.animation ? terrainAnimation(player, height, pivot) : null
     jumpHeld = stationHeld = false
     offset.set(0, 0, 0)
     yaw = heading = Math.PI
@@ -246,15 +303,26 @@ export function createPlayMode({
   }
   function toggleMode() {
     if (player) exit()
-    else if (!toggle.hidden) start()
+    else if (!toggle.hidden) {
+      try {
+        start()
+      } catch (e) {
+        label.textContent = e.message
+        label.hidden = false
+        setTimeout(() => {
+          if (!player) label.hidden = true
+        }, 4000)
+      }
+    }
   }
   function readStart(pad) {
     const down = !!pad?.buttons[9]?.pressed
     const rising = down && !previousStart
     previousStart = down
-    if (rising && !help.open && document.hasFocus()) toggleMode()
+    if (rising && !help.open && !document.querySelector('#library')?.open && document.hasFocus())
+      toggleMode()
   }
-  // Wait for Start only while a supported pad and playable clips exist.
+  // Wait for Start only while a supported pad and playable scene exist.
   function watch() {
     if (watching || player || toggle.hidden || !gamepad()) return
     watching = true
@@ -267,8 +335,8 @@ export function createPlayMode({
   }
   function refresh() {
     toggle.hidden = graph()
-      ? !graph().body
-      : !animation()?.clips.size || !animation().rig.meshes.size
+      ? !graph().body && !graph().ground
+      : animation()?.external || !animation()?.clips.size || !animation().rig.meshes.size
     if (toggle.hidden) previousStart = false
     watch()
   }
@@ -349,7 +417,15 @@ export function createPlayMode({
             pad ? (keys?.a ?? 'South') + ' boost' : 'Shift boost',
           ]
       : [gym ? 'Gym' : 'Play', previewClip?.name ?? player.current ?? 'Rest']
-    if (gym?.state === 'hang')
+    if (gym && !gym.station && !vehicle) {
+      hints.splice(
+        0,
+        hints.length,
+        pad ? 'Move · Look' : 'WASD · Drag to look',
+        pad ? 'Full tilt run' : 'Shift run',
+        jump + ' jump',
+      )
+    } else if (gym?.state === 'hang')
       hints.push(jump + ' climb', gym.edge.manual ? 'Release to drop' : 'Back to drop')
     else if (gym && !vehicle && !gym.edge && gym.state !== 'roll') {
       const focus = pad ? (keys?.focus ?? 'LT') : 'F'
@@ -383,18 +459,19 @@ export function createPlayMode({
     // Restart at the new spawn before motion, signals and velocity are sampled.
     // Carry across temporary slot overrides, not a previous jump or foot lock.
     const change = state.pressed.has('station')
-    if (!vehicle && gym && change && !stationHeld) {
+    if (!vehicle && gym?.station && change && !stationHeld) {
       const station = stationNames[(stationNames.indexOf(gym.station) + 1) % stationNames.length]
       const overrides = player.overrideSpeed === undefined ? {} : { speed: player.overrideSpeed }
       runtime?.reset()
       gym.reset(station)
-      player.animation.reset()
-      player = new Controller(
-        player.animation,
-        { ...player.map, ...overrides },
-        height,
-        player.controls,
-      )
+      player.animation?.reset()
+      if (player.animation)
+        player = new Controller(
+          player.animation,
+          { ...player.map, ...overrides },
+          height,
+          player.controls,
+        )
       spawnPlayer()
       taps.clear()
       stationHeld = true
@@ -403,6 +480,7 @@ export function createPlayMode({
       return true
     }
     stationHeld = change
+    runtime?.ground?.refresh()
     const before = gym?.state
     const jumped = !vehicle && state.pressed.has(jumpSlot) && !jumpHeld
     if (gym?.state === 'hang' && state.pressed.delete('dodge')) state.pressed.add(jumpSlot)
@@ -486,8 +564,8 @@ export function createPlayMode({
     }
     if (!vehicle) {
       if (!gym || (before === 'ground' && gym.state === 'ground' && !state.pressed.has('station')))
-        player.reconcile(distance, Math.hypot(delta.x, delta.z))
-      previewClip = terrain(
+        player.reconcile?.(distance, Math.hypot(delta.x, delta.z))
+      previewClip = terrain?.(
         gym,
         offset,
         origin,
@@ -537,6 +615,7 @@ export function createPlayMode({
       if (
         toggle.hidden ||
         help.open ||
+        document.querySelector('#library')?.open ||
         e.defaultPrevented ||
         e.metaKey ||
         e.ctrlKey ||

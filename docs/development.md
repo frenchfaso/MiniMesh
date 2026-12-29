@@ -18,6 +18,7 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 | Keys | Action |
 | --- | --- |
 | `?` | Show shortcuts |
+| `B` | Browse assets, filter by type and search by name |
 | `Z`, `W` | Cycle lit, wireframe and clay, or toggle wire overlay |
 | `G`, `Shift+G` | Toggle grids or axis gizmos |
 | `Space`, `Esc` | Maximize or restore the hovered view, or exit a single view |
@@ -29,13 +30,13 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 
 ## Play Mode
 
-With a character and animation clips loaded, press **Enter**, press **Start** on a supported gamepad, or click the gamepad icon. Focus the tab and press a controller button to let the browser detect it. Press **Esc** to return to your original view. Leaving the gym stops playback and restores the modeling pose. The course exists only during the test, so it never affects editor framing. A standalone character uses in-place clips. A composed level moves only the player subtree.
+With a character and animation clips loaded, press **Enter**, press **Start** on a supported gamepad, or click Play. A terrain can also be explored without a character. Focus the tab and press a controller button to let the browser detect it. Press **Esc** to return to your original view. Leaving the gym stops playback and restores the modeling pose. The course exists only during the test, so it never affects editor framing. A standalone character uses in-place clips. A composed level moves only the player subtree.
 
 ### Scenes and controllers
 
 A project stores named definitions in one recipe. Switch with `scene`, reuse with `instance` and inspect with `tree`. The active definition expands into Three.js groups. Instances share source geometry and materials while keeping their own rigs and transforms. Play Mode resets movement and signal effects on exit. Save the complete recipe before reloading. Switch to a model definition for GLB or glTF.
 
-Use [scenes](minimesh.md#scenes) and [nodes](minimesh.md#nodes) for examples. The four presets expand into ordinary components. One player can control a level. Character presets require animated geometry. The car uses arcade steering and the gym's collision solver. Free flight ignores obstacles.
+Use [scenes](minimesh.md#scenes) and [nodes](minimesh.md#nodes) for examples. The four presets expand into ordinary components. One player can control a level. Third person requires an animated MiniMesh character. First person also works on an empty node. The car uses arcade steering and the gym's collision solver. Free flight ignores obstacles.
 
 To extend a controller, replace a component or attach a child pivot, trigger or signal through WebMCP. To implement a new behavior in source, define its parameters in `src/scene/nodes.js`, compose it in `src/scene/runtime.js` and connect its simulation in `src/viewport/play-mode.js`. Keep device profiles separate from movement rules. Cover defaults, overrides, reset and recipe replay in tests.
 
@@ -79,7 +80,9 @@ Run `node tools/gamepads.js` to refresh the checked-in catalog and notices after
 
 ## Save and reopen
 
-Ask the agent to export a **recipe** to continue editing later. A recipe starts with a scene clear. Replay it in a fresh tab and keep any external image URLs available. References and preview settings are separate. GLB and glTF include geometry, materials, UVs, skins, morph targets and baked animation clips. Keep the editable recipe separately.
+Press **B** for read-only previews. Ask your agent to save to the local library and open by name. Library storage belongs to this browser profile and site. For backups or transfers, export a `.minimesh` project with embedded assets. See the [library guide](minimesh.md#library) for supported imports.
+
+Use a **recipe** to keep the construction sequence as JSON. A recipe starts with a scene clear. Replay it in a fresh tab and keep any external image URLs available. References and preview settings are separate. GLB and glTF include geometry, materials, UVs, skins, morph targets and baked animation clips. Keep the editable recipe separately.
 
 ## Development
 
@@ -123,4 +126,4 @@ The browser bakes base color, tangent-space normals, packed ORM and optional emi
 
 ### Texture workflow smoke test
 
-Open a fresh tab. Import an aligned color, OpenGL normal, roughness and metalness sheet together through the logo. Use WebMCP help topic `pbr` with the IDs from `images`. Apply a cell to a beveled box and project a different cell onto its front. Compare metalness and normal views, rotate the inspect environment and run `check`. Verify undo, redo, recipe replay and a textured GLB. Keep test images and exports outside Git.
+Open a fresh tab. Import an aligned color, OpenGL normal, roughness and metalness sheet together through the agent file transfer described in the library guide. Use WebMCP help topic `pbr` with the IDs from `images`. Apply a cell to a beveled box and project a different cell onto its front. Compare metalness and normal views, rotate the inspect environment and run `check`. Verify undo, redo, recipe replay and a textured GLB. Keep test images and exports outside Git.

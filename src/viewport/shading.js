@@ -39,6 +39,30 @@ function wire(obj, material, updated) {
   let variants = wires.get(obj)
   if (!variants) wires.set(obj, (variants = new WeakMap()))
   let lines = variants.get(g)
+  if (obj.isInstancedMesh) {
+    // Share transforms with the scatter batch. A single LineSegments would
+    // show only one copy at the origin.
+    if (!lines) {
+      lines = new T.InstancedMesh(
+        g,
+        new T.MeshBasicMaterial({ wireframe: true, transparent: true, depthWrite: false }),
+        0,
+      )
+      lines.count = obj.count
+      lines.instanceMatrix = obj.instanceMatrix
+      lines.matrixAutoUpdate = false
+      variants.set(g, lines)
+      obj.addEventListener('dispose', () => {
+        lines.material.dispose()
+        lines.dispose()
+      })
+    }
+    lines.material.color.copy(material.color)
+    lines.material.opacity = material.opacity
+    lines.matrix.copy(obj.matrixWorld)
+    lines.matrixWorldNeedsUpdate = true
+    return lines
+  }
   if (!lines) {
     let edges
     if (obj.isSkinnedMesh || obj.morphTargetInfluences) {
@@ -47,7 +71,7 @@ function wire(obj, material, updated) {
       const indices = [],
         seen = new Set(),
         n = g.attributes.position.count
-      const a = g.index.array
+      const a = g.index?.array ?? Array.from({ length: n }, (_, i) => i)
       for (let i = 0; i < a.length; i += 3)
         for (let j = 0; j < 3; j++) {
           const s = a[i + j],
@@ -130,7 +154,8 @@ export function drawView(renderer, scene, world, v, updatedWires) {
   if (!opacity) return
   const onlyLines = mode === 'wireframe'
   const drawEdges = onlyLines || (overlay && mode !== 'xray')
-  if (mode === 'solid' && !drawEdges) return renderer.render(scene, v.camera)
+  if (['solid', 'slope', 'surface', 'walk'].includes(mode) && !drawEdges)
+    return renderer.render(scene, v.camera)
   if (onlyLines) {
     v.wireframe ??= new T.LineBasicMaterial({
       color: 0xc2b1ff,
@@ -150,7 +175,7 @@ export function drawView(renderer, scene, world, v, updatedWires) {
   }
   const meshes = []
   world.traverseVisible((o) => {
-    if (o.isMesh) meshes.push(o)
+    if (o.isMesh && o.geometry.attributes.position) meshes.push(o)
   })
   const originals = meshes.map((obj) => obj.material)
   const lines = []
@@ -158,17 +183,26 @@ export function drawView(renderer, scene, world, v, updatedWires) {
   try {
     if (drawEdges) world.updateMatrixWorld()
     for (const obj of meshes) {
-      if (!['clay', 'solid', 'xray', 'wireframe'].includes(mode))
-        obj.material = channel(obj.material, mode, !!obj.geometry.attributes.uv)
+      if (
+        mode === 'uv' ||
+        (!obj.geometry.attributes.blend &&
+          ['albedo', 'metalness', 'roughness', 'normal', 'ao'].includes(mode))
+      )
+        obj.material = Array.isArray(obj.material)
+          ? obj.material.map((m) => channel(m, mode, !!obj.geometry.attributes.uv))
+          : channel(obj.material, mode, !!obj.geometry.attributes.uv)
       if (mode === 'clay') obj.material = clay[Number(obj.material.flatShading)]
       if (mode === 'xray') obj.material = v.xray
       if (drawEdges) {
-        const { r, g, b } = obj.material.color
+        const { r, g, b } = (obj.material[0] ?? obj.material).color
         const pen = r + g + b < 0.45 ? lightInk : ink
         const edge = wire(obj, onlyLines ? v.wireframe : pen, updatedWires)
         lines.push(edge)
         scene.add(edge)
-        if (!onlyLines) obj.material = offset(obj.material)
+        if (!onlyLines)
+          obj.material = Array.isArray(obj.material)
+            ? obj.material.map(offset)
+            : offset(obj.material)
       }
     }
     if (onlyLines) world.visible = false

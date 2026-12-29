@@ -1,4 +1,4 @@
-import { channels, texturePaths } from '../model/materials.js'
+import { channels, maps, texturePaths } from '../model/materials.js'
 
 const name = (id) => typeof id === 'string' && /^[\w-]{1,60}$/.test(id)
 export const cellPath = (path) => typeof path === 'string' && /^\$[\w-]+\./.test(path)
@@ -78,6 +78,33 @@ export function projectionMaterial(sheets, p) {
   if (p.pbr === false) return
   const m = cellMaterial(sheets, p.image)
   if (m?.normalMap || m?.roughnessMap || m?.metalnessMap) return m
+}
+
+// Crop only cells referenced by a part, a projection or a terrain layer.
+export function imagePaths(state) {
+  function include(spec) {
+    if (spec) for (const k of maps) if (spec[k]) paths.add(spec[k])
+  }
+  const paths = new Set()
+  for (const { items, palette, nodes } of state.active ? state.scenes.values() : [state]) {
+    for (const m of palette.values()) include(m)
+    for (const node of nodes?.values() ?? [])
+      for (const [name] of node.components.terrain?.surface ?? [])
+        include(cellMaterial(state.sheets, name))
+    for (const o of items) {
+      if (o.map) paths.add(o.map)
+      for (const effect of o.effects ?? []) {
+        if (effect.mask?.mask) paths.add(effect.mask.mask)
+        for (const p of effect.project ?? []) {
+          paths.add(p.image)
+          include(projectionMaterial(state.sheets, p))
+        }
+      }
+    }
+  }
+  for (const sheet of state.sheets?.values() ?? [])
+    for (const path of Object.values(sheet.sources)) paths.add(path)
+  return paths
 }
 
 export function rectangles(sheet, width, height) {

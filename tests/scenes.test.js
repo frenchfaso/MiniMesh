@@ -173,6 +173,7 @@ test('WebMCP scene help runs as one atomic batch and tree reads are scoped', asy
   assert.equal(tree.nodes.length, 1)
   assert.deepEqual(graph.config, configure('thirdPerson'))
   assert.deepEqual(player.motor, {
+    slope: 45,
     turn: 16,
     jump: 3.15,
     gravity: 7.5,

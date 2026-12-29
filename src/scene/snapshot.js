@@ -21,7 +21,21 @@ export function snapshot(state) {
     if (cellPath(path)) sheets.add(path.slice(1).split('.')[0])
   }
   function write(model) {
+    if (model.source) {
+      rows.push(['source', model.source])
+      return
+    }
     const used = new Set()
+    for (const n of model.nodes?.values() ?? []) {
+      if (n.components.terrain)
+        for (const [mat] of n.components.terrain.surface ?? [
+          ['grass'],
+          ['rock'],
+          ['dirt'],
+          ['sand'],
+        ])
+          used.add(mat)
+    }
     for (const o of model.items) {
       if (o.mat) used.add(o.mat)
       track(o.map)
@@ -66,6 +80,8 @@ export function snapshot(state) {
         n.source ? ['instance', n.source, n.id, n.p, n.parent] : ['node', n.id, n.parent, n.p],
       )
       for (const [type, opts] of Object.entries(n.components)) rows.push(['add', n.id, type, opts])
+      for (const op of ['stamp', 'scatter'])
+        for (const [key, spec] of n[op] ?? []) rows.push([op, n.id, key, spec])
     }
     for (const n of model.nodes?.values() ?? [])
       for (const signal of n.signals) rows.push(['on', n.id, ...signal])

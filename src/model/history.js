@@ -7,8 +7,13 @@ export function createHistory(rebuild) {
   let cursor = 0
   let tri = 0
   const stats = () => {
-    const { items, active, nodes } = states[cursor]
-    return { n: items.length, tri, ...(active && { scene: active, nodes: nodes.size }) }
+    const { items, active, nodes, source } = states[cursor]
+    return {
+      n: items.length,
+      tri,
+      ...(source && { imported: source.name }),
+      ...(active && { scene: active, nodes: nodes.size }),
+    }
   }
   const counts = () => ({ undo: cursor, redo: states.length - 1 - cursor })
 

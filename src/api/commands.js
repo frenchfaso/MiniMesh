@@ -175,7 +175,7 @@ const commandHelp = [
 export function commandError(index, tuple, reason) {
   const op = tuple[0]
   const spec = specs.get(op)
-  const topic = topicsByOp[op] ?? spec?.topic
+  const topic = op === 'add' && tuple[2] === 'terrain' ? 'terrain' : (topicsByOp[op] ?? spec?.topic)
   const hint = spec
     ? spec.signature + ' (help: ' + topic + ')'
     : queries.has(op)

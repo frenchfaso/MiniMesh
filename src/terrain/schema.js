@@ -9,6 +9,7 @@ function keys(v, allowed) {
   )
 }
 
+export const terrainMaps = ['heightmap', 'splatmap']
 export const range = {
   size: [512, 16, 2048],
   cell: [1, 0.25, 8],
@@ -18,7 +19,12 @@ export const range = {
 }
 
 export function terrainOptions(options, params) {
-  keys(options, [...Object.keys(range), 'surface'])
+  keys(options, [...Object.keys(range), 'surface', ...terrainMaps])
+  for (const key of terrainMaps) {
+    if (options[key] !== undefined)
+      check(typeof options[key] === 'string' && options[key].trim(), 'Expected bitmap for ' + key)
+  }
+  if (options.heightmap && options.relief === undefined) params.relief = 32
   Object.assign(params, options)
   for (const [k, [, min, max]] of Object.entries(range))
     check(finite(params[k]) && params[k] >= min && params[k] <= max, 'Invalid terrain ' + k)
@@ -33,6 +39,7 @@ export function terrainOptions(options, params) {
       Array.isArray(surface) && surface.length > 0 && surface.length <= 4,
       'Use 1–4 surface rows',
     )
+    check(!params.splatmap || surface.length >= 2, 'Use 2–4 surface layers with splatmap')
     const seen = new Set()
     for (const row of surface) {
       check(

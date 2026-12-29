@@ -32,6 +32,7 @@ scenes scene instance node add on remove unload | tree components
 nodes add presets (thirdPerson firstPerson fly car) | nodes
 controller mm_view controller | gamepads
 terrain stamp scatter | terrain ground ray route
+terrain_maps heightmap splatmap
 library save open import source(replay) mm_view files | assets
 export asset or mm_export(glb gltf recipe minimesh) | recipe
 recovery undo redo
@@ -79,6 +80,7 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 | Plant feet, reach | Target and pole | `ik` |
 | Walk, idle | Generate cycle, layer motion | `motion` |
 | Timing, contacts | Sheet then diagnostics | `playback` |
+| Terrain from images | Import heightmap and/or RGB splatmap | `terrain_maps` |
 | Build terrain | Sculpt and paint a level, scatter models, check paths and Play | `terrain` |
 | Reuse or import | Find @assets, stage files, import, save or open | `library` |
 | Compose levels | Reuse models, attach input, motion and camera | `scenes` |
@@ -237,6 +239,8 @@ Choose the smallest set that reads at game distance. Use `mat` for uniform surfa
 - Compare `["light","inspect",0]` and `["light","inspect",60]` via mm_view. Check individual channels with shade. Bake once at final quality via asset or mm_export.
 
 ## Map_generation
+
+For landscape elevation and material masks, see `terrain_maps`.
 
 Plan cells before generating. Start from the character sheet for palette, marking placement and scale. Separate repeatable surfaces (paint), local markings (project) and fine relief (layer). A 2×2 kit might hold skin, scales, eye markings and a crest. Keep repeatable edges seamless. Use the same names in atlas, in row order. For curved anatomy reserve an overhead patch or use tiled relief.
 
@@ -421,7 +425,7 @@ Name the current model once. Each later `scene` opens an existing definition or 
 
 ## Terrain
 
-Use one terrain node per level. Start in an empty tab. Local XZ in meters, Y up. Try this batch, then screenshot.
+For heightmap or splatmap inputs see `terrain_maps`. Use one terrain node per level. Start in an empty tab. Local XZ in meters, Y up. Try this batch, then screenshot.
 
 ```json
 {"commands":[["scene","Park"],["node","land"],["add","land","terrain",{"size":256,"seed":27,"relief":21,"scale":70}],["stamp","land","ridge",{"path":[[-90,-65],[-10,-54],[68,-80]],"width":8,"raise":25,"feather":40}],["stamp","land","camp",{"at":[0,0],"radius":9,"level":1,"feather":10,"clear":3}],["stamp","land","trail",{"path":[[0,0],[12,-20],[46,-36],[73,-35]],"width":4,"grade":true,"material":"dirt","feather":2,"clear":1}],["frame"]]}
@@ -433,6 +437,20 @@ Use one terrain node per level. Start in an empty tab. Local XZ in meters, Y up.
 - `["scatter","land","grove",{"source":"Tree","spacing":6,"scale":[0.7,1.3],"density":0.8,"material":"grass","maxSlope":30}]` distributes a static model scene, pivot at its foot. Only source and spacing are required. Seed and key stabilize candidates. Decorative only. Use explicit instances with snap and collider for solids. Replace or delete like stamp.
 - `mm_query` terrain gives bounds in Y, keys and per-view [visible patches, ground triangles]. Add id for one rule. ground takes points [[x,z],…] in world space, returns [height,nearestSampleSlope,material] or null. ray uses from/to XYZ and returns the first terrain or box hit. route takes world XZ endpoints and estimates four-neighbor reachability on bare ground using a 1.8 m walker and conservative box margins. It excludes jumps and stacked floors. Use `mm_view` with `["shade","top","slope"]`, walk (slope threshold), surface (layer palette) or solid.
 - Play via `mm_view` with `["controller"]`. Without a motor a temporary walker spawns near center. To choose the start, add firstPerson to a node. Without clips it walks at up to 5 m/s (animator.speed). Use `["add","hut","snap"]` for terrain-relative Y and `["add","hut","collider",{"box":[4,3,5],"offset":[0,1.5,0]}]` for solid full extents. Terrain replaces gym. Stop via `["controller",false]` or Esc. Save the project as a recipe, including source scenes and procedural rules.
+
+## Terrain_maps
+
+Use either map or both. Import via `library`. Prefer @texture names or temporary $IDs. Same-origin paths and atlas cells also work. With two saved textures, run in an empty tab:
+
+```json
+{"commands":[["scene","Valley"],["node","land"],["add","land","terrain",{"size":512,"heightmap":"@hills","relief":80,"splatmap":"@zones"}],["frame"]]}
+```
+
+- **heightmap** replaces noise. Black = local Y 0, white = relief in meters (default 32). Use grayscale PNG, 16-bit for smooth slopes or 8-bit for sketches. RGB uses brightness. Keep midtones linear. Apply stamp edits after import.
+- **splatmap** replaces slope/height rules. Use opaque RGB PNG. Alpha is ignored. Black = base. R/G/B = surface rows 2/3/4. By default black selects grass, red rock, green dirt and blue sand. Unused channels are ignored. Leftover weight goes to base, sums above 1 normalize. Paint stamps win. See `terrain` for surface and scatter.
+- Both maps stretch to the full square with bilinear sampling. Top view, +X right, +Z down. Up to 4096² pixels per map. Match the grid with size/cell + 1 samples per side. Inspect `mm_query` terrain for [width,height,bits], ground for spot checks and route for paths. Use `mm_view` with `["shade","top","surface"]` or slope.
+- If generating images, request a square overhead elevation field with smooth gradients, no lighting, labels or texture. Edit that image into a flat aligned zone mask using black, pure red, green and blue. Avoid shadows and JPEG artifacts. Check orientation and scale before detailing. Repeating add replaces terrain options, so include both maps again. Stamps and scatter persist.
+- No matching PBR maps required. Geometry supplies normals. Tile optional color, normal and packed ORM per surface. Material heightMap is separate from terrain heightmap.
 
 ## Library
 

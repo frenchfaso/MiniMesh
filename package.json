@@ -9,6 +9,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "fast-png": "8.0.0",
     "three": "0.188.0",
     "three-mesh-bvh": "0.10.1",
     "xatlas-wasm": "0.2.0"

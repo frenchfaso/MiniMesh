@@ -29,7 +29,8 @@ function noise(x, z, seed) {
     1
   )
 }
-export function heightAt(d, x, z) {
+// Both height and surface weights interpolate across the same two triangles.
+function sample(d, x, z, material) {
   const { n, cell, size, h } = d
   const u = (x + size / 2) / cell,
     v = (z + size / 2) / cell
@@ -40,16 +41,27 @@ export function heightAt(d, x, z) {
     b = v - j
   const k = j * (n + 1) + i,
     l = k + n + 1
-  return a + b <= 1
-    ? h[k] + a * (h[k + 1] - h[k]) + b * (h[l] - h[k])
-    : h[l + 1] + (1 - a) * (h[l] - h[l + 1]) + (1 - b) * (h[k + 1] - h[l + 1])
-}
-export function dominant(d, k) {
+  const first = a + b <= 1
+  const p = first ? k : l + 1,
+    q = k + 1,
+    r = l
+  const u1 = first ? a : 1 - b,
+    v1 = first ? b : 1 - a
+  if (!material) return h[p] + u1 * (h[q] - h[p]) + v1 * (h[r] - h[p])
   const w = d.weights
-  let best = 0
-  for (let i = 1; i < d.surface.length; i++) if (w[k * 4 + i] > w[k * 4 + best]) best = i
+  let best = 0,
+    max = -1
+  for (let i = 0; i < d.surface.length; i++) {
+    const value = (1 - u1 - v1) * w[4 * p + i] + u1 * w[4 * q + i] + v1 * w[4 * r + i]
+    if (value > max) {
+      best = i
+      max = value
+    }
+  }
   return d.surface[best][0]
 }
+export const heightAt = (d, x, z) => sample(d, x, z, false)
+export const dominant = (d, x, z) => sample(d, x, z, true)
 export function nearest(d, x, z) {
   return Math.round((z + d.size / 2) / d.cell) * (d.n + 1) + Math.round((x + d.size / 2) / d.cell)
 }
@@ -127,7 +139,11 @@ function stamp(d, s, paint, budget) {
   }
 }
 
-export function generate({ size, cell, seed, relief, scale, surface = natural }, stamps) {
+export function generate(
+  { size, cell, seed, relief, scale, surface = natural },
+  stamps,
+  maps = {},
+) {
   const n = size / cell,
     count = (n + 1) ** 2
   const h = new Float32Array(count),
@@ -136,7 +152,11 @@ export function generate({ size, cell, seed, relief, scale, surface = natural },
   const weights = new Uint8Array(count * 4),
     paint = new Float32Array(count * 4)
   const d = { n, size, cell, h, slope, clear, weights, surface, seed }
-  if (relief)
+  if (maps.heightmap) {
+    const { samples, info } = maps.heightmap
+    d.heightmap = info
+    for (let k = 0; k < count; k++) h[k] = samples[k] * relief
+  } else if (relief)
     for (let j = 0; j <= n; j++)
       for (let i = 0; i <= n; i++) {
         const x = (i * cell - size / 2) / scale,
@@ -145,6 +165,19 @@ export function generate({ size, cell, seed, relief, scale, surface = natural },
         for (let f = 1; f <= 16; f *= 2) value += noise(x * f, z * f, seed + f) / f
         h[j * (n + 1) + i] = (value * relief) / 1.9375
       }
+  // RGB paints layers 2–4. Unused weight belongs to the base. Explicit
+  // paint stamps are composited last, exactly as on procedural surfaces.
+  if (maps.splatmap) {
+    const { samples, info } = maps.splatmap
+    d.splatmap = info
+    for (let k = 0; k < count; k++) {
+      let sum = 0
+      for (let l = 1; l < surface.length; l++) sum += samples[3 * k + l - 1]
+      paint[4 * k] = Math.max(0, 1 - sum)
+      for (let l = 1; l < surface.length; l++)
+        paint[4 * k + l] = samples[3 * k + l - 1] / Math.max(1, sum)
+    }
+  }
   const budget = { remaining: 64000000 }
   for (const [key, s] of stamps) {
     try {
@@ -163,6 +196,17 @@ export function generate({ size, cell, seed, relief, scale, surface = natural },
       max = Math.max(max, h[k])
       const [dx, dz] = gradient(d, i, j)
       slope[k] = (Math.atan(Math.hypot(dx, dz)) * 180) / Math.PI
+      if (maps.splatmap) {
+        let total = 0,
+          assigned = 0
+        for (let l = 0; l < surface.length; l++) {
+          total += paint[4 * k + l]
+          const next = Math.round(255 * total)
+          weights[4 * k + l] = next - assigned
+          assigned = next
+        }
+        continue
+      }
       w.fill(0)
       w[0] = 1
       for (let l = 1; l < surface.length; l++) {
@@ -212,7 +256,7 @@ export function scatter(d, key, { spacing, maxSlope = 90, material, scale = [1, 
       if (
         d.clear[k] ||
         d.slope[k] > maxSlope ||
-        (material !== undefined && dominant(d, k) !== material)
+        (material !== undefined && dominant(d, x, z) !== material)
       )
         continue
       result.push([

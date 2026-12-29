@@ -51,7 +51,7 @@ const base = {
     { radius: [1, 0.001, 1e5] },
   ],
   terrain: [
-    'Heightfield centered on local XZ. Size, cell, relief and noise scale in meters. Optional surface rows [material,meters,rule?]. See help terrain.',
+    'Local XZ in meters. Optional heightmap (black to white = 0 to relief, default 32 m), splatmap (RGB → layers 2–4), surface rows [material,meters,rule?]. See terrain_maps.',
     range,
   ],
   snap: ['Place node on ground, adding local Y as height offset.', {}],

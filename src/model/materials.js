@@ -1,3 +1,4 @@
+import { terrainMaps } from '../terrain/schema.js'
 import { addEffect, isPreset, shortEffects } from '../surface/recipe.js'
 export const maps = [
   'map',
@@ -134,6 +135,9 @@ export function inheritSurface(o, items) {
 // Normalize disk images supplied by the CLI before committing the recipe.
 export function texturePaths(command, convert) {
   const [op, , value] = command
+  if (op === 'add' && value === 'terrain')
+    for (const key of terrainMaps)
+      if (typeof command[3]?.[key] === 'string') command[3][key] = convert(command[3][key])
   if (op === 'pbr')
     for (let i = 2; i < command.length; i++)
       if (typeof command[i] === 'string') command[i] = convert(command[i])

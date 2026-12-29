@@ -52,7 +52,7 @@ export function worldSurface(data, runtime) {
       const y = height(x, z)
       if (y === null) return null
       const k = index(x, z)
-      return [round(y), round(data.slope[k]), dominant(data, k)]
+      return [round(y), round(data.slope[k]), dominant(data, x - origin.x, z - origin.z)]
     })
   }
   function floor(x, z, limit, radius) {

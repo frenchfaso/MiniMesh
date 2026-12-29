@@ -39,7 +39,7 @@ try {
   let total = 0
   const commands = Array.isArray(msg?.[0]) ? msg : [msg]
   function pack(name) {
-    if (/^(data:|https?:|\$)/i.test(name) || assets.some((a) => a.name === name)) return name
+    if (/^(data:|https?:|@|\$)/i.test(name) || assets.some((a) => a.name === name)) return name
     const info = statSync(name)
     total += info.size
     if (!info.isFile() || total > 24 * 1024 * 1024)

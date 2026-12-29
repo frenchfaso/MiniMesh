@@ -1,3 +1,4 @@
+import { terrainMaps } from '../terrain/schema.js'
 import { cellPath, compactRecipe } from '../surface/sheets.js'
 import { maps } from '../model/materials.js'
 import { primitive } from '../model/topology.js'
@@ -27,7 +28,8 @@ export function snapshot(state) {
     }
     const used = new Set()
     for (const n of model.nodes?.values() ?? []) {
-      if (n.components.terrain)
+      if (n.components.terrain) {
+        for (const key of terrainMaps) track(n.components.terrain[key])
         for (const [mat] of n.components.terrain.surface ?? [
           ['grass'],
           ['rock'],
@@ -35,6 +37,7 @@ export function snapshot(state) {
           ['sand'],
         ])
           used.add(mat)
+      }
     }
     for (const o of model.items) {
       if (o.mat) used.add(o.mat)

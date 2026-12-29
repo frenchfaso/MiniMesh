@@ -1,3 +1,4 @@
+import { terrainMaps } from '../terrain/schema.js'
 import { Group, Vector3 } from 'three'
 import { check, xyz } from '../animation/schema.js'
 import { cameras, motors, controllerType } from './nodes.js'
@@ -159,10 +160,16 @@ export function instantiate(state, mount) {
   function components(id) {
     const n = nodes.get(id)
     check(n, 'Unknown node ' + id)
+    const parts = { ...n.components }
+    if (parts.terrain) {
+      parts.terrain = { ...parts.terrain }
+      for (const key of terrainMaps)
+        if (parts.terrain[key]?.startsWith('data:')) parts.terrain[key] = 'embedded'
+    }
     return structuredClone({
       p: xyz(n.object.position),
       visible: n.object.visible,
-      ...n.components,
+      ...parts,
       ...(n.stamp?.size && { stamp: [...n.stamp.keys()] }),
       ...(n.scatter?.size && { scatter: [...n.scatter.keys()] }),
       ...(n.signals.length ? { on: n.signals } : {}),

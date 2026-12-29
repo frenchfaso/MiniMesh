@@ -10,9 +10,13 @@ import { instantiate } from '../src/scene/runtime.js'
 import { configure } from '../src/scene/nodes.js'
 import { checkBatch, createHelp } from '../src/api/commands.js'
 import { toolsFor } from '../src/api/webmcp.js'
-import { generate, scatter } from '../src/terrain/field.js'
+import { encode } from 'fast-png'
+import { sampleMap } from '../src/terrain/maps.js'
+import { resolveAssets } from '../src/assets/resolve.js'
+import { pack, unpack, importedRecipe } from '../src/assets/package.js'
+import { generate, scatter, dominant, heightAt, nearest } from '../src/terrain/field.js'
 import { worldSurface } from '../src/terrain/world.js'
-import { patchIndex } from '../src/terrain/render.js'
+import { patchIndex, mapSource } from '../src/terrain/render.js'
 import { restoreAsset } from '../src/assets/library.js'
 
 const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
@@ -290,4 +294,141 @@ test('terrain-only atlas references keep each channel across compact replay', ()
       new Set(['a.png', 'n.png', '$biome.earth', '$biome.earth.normal']),
     )
   }
+})
+
+function png(width, height, channels, values, depth = 8) {
+  const data = depth === 16 ? Uint16Array.from(values) : Uint8Array.from(values)
+  return (
+    'data:image/png;base64,' +
+    Buffer.from(encode({ width, height, channels, data, depth })).toString('base64')
+  )
+}
+const heights = png(2, 2, 1, [0, 256, 257, 65535], 16)
+const zones = png(2, 2, 3, [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
+const map = (url, kind = 'heightmap') => sampleMap({ url }, 16, kind)
+test('PNG elevation samples preserve low bits, orientation and world heights after stamps', async () => {
+  const heightmap = await map(heights)
+  const { terrain } = configure('terrain', { heightmap: heights, size: 16 })
+  assert.equal(terrain.relief, 32)
+  const field = generate(terrain, [], { heightmap })
+  assert.deepEqual(field.heightmap, [2, 2, 16])
+  for (const [x, z, sample] of [
+    [-8, -8, 0],
+    [8, -8, 256],
+    [-8, 8, 257],
+    [8, 8, 65535],
+    [0, 0, (256 + 257 + 65535) / 4],
+  ]) {
+    assert.ok(Math.abs(heightAt(field, x, z) - (32 * sample) / 65535) < 1e-6)
+  }
+  const state = edit([
+    ['scene', 'A'],
+    ['node', 'floor', null, [1, 5, 3]],
+    ['add', 'floor', 'terrain', terrain],
+  ])
+  const graph = instantiate(state, () => null)
+  const f = generate(terrain, [['spawn', { at: [0, 0], level: 2, radius: 2 }]], { heightmap })
+  const world = worldSurface(f, graph)
+  assert.equal(world.ground([[1, 3]])[0][0], 7)
+  assert.deepEqual(world.ray([1, 50, 3], [1, -10, 3]).point, [1, 7, 3])
+  assert.equal(graph.components('floor').terrain.heightmap, 'embedded')
+  assert.equal(state.nodes.get('floor').components.terrain.heightmap, heights)
+  const gray = await map(png(2, 1, 1, [0, 255]))
+  assert.equal(gray.samples[8], 0.5)
+  assert.equal(generate({ ...terrain, relief: 0 }, [], { heightmap }).max, 0)
+})
+test('splat RGB mixes normalized surface weights, filters scatter and respects paint priority', async () => {
+  const splatmap = await map(zones, 'splatmap')
+  const { terrain } = configure('terrain', { size: 16, splatmap: zones })
+  const field = generate(terrain, [], { splatmap })
+  assert.deepEqual(field.splatmap, [2, 2, 8])
+  for (const [x, z, mat] of [
+    [-8, -8, 'grass'],
+    [8, -8, 'rock'],
+    [-8, 8, 'dirt'],
+    [8, 8, 'sand'],
+  ])
+    assert.equal(dominant(field, x, z), mat)
+  const center = 4 * nearest(field, 0, 0)
+  assert.ok(field.weights.slice(center, center + 4).every((v) => Math.abs(v - 64) <= 1))
+  const trees = scatter(field, 'trees', { spacing: 1, material: 'rock' })
+  assert.ok(trees.length > 0 && trees.every(([x, , z]) => x > 0 && z < 0))
+  const white = await map(png(1, 1, 3, [255, 255, 255]), 'splatmap')
+  const painted = generate(terrain, [['camp', { at: [0, 0], radius: 1, material: 'grass' }]], {
+    splatmap: white,
+  })
+  assert.deepEqual([...painted.weights.slice(0, 4)], [0, 85, 85, 85])
+  assert.deepEqual([...painted.weights.slice(center, center + 4)], [255, 0, 0, 0])
+  const custom = generate(
+    {
+      ...terrain,
+      surface: [
+        ['stone', 1],
+        ['ice', 2],
+      ],
+    },
+    [],
+    { splatmap },
+  )
+  assert.equal(dominant(custom, 8, 8), 'stone')
+  assert.equal(dominant(custom, 8, -8), 'ice')
+})
+test('the terrain map guide resolves @textures and both maps survive portable replay', async () => {
+  const help = createHelp(guide)
+  assert.match(help.read('start'), /terrain_maps heightmap splatmap/)
+  const { commands } = JSON.parse(help.read('terrain_maps').split('```json')[1].split('```')[0])
+  const rows = await resolveAssets(commands.slice(0, -1), {}, (id) => ({
+    kind: 'texture',
+    data: id === 'hills' ? heights : zones,
+  }))
+  const state = edit(rows)
+  const recipe = await unpack(await pack(snapshot(state)))
+  const reopened = edit(importedRecipe(recipe, 'hills').data)
+  const params = reopened.nodes.get('land').components.terrain
+  assert.deepEqual(params, state.nodes.get('land').components.terrain)
+  assert.equal(params.heightmap, heights)
+  assert.equal(params.splatmap, zones)
+  assert.equal(params.relief, 80)
+  assert.throws(
+    () =>
+      importedRecipe(
+        [
+          ...flat.slice(0, 2),
+          ['add', 'ground', 'terrain', { heightmap: 'https://example.com/image.png' }],
+        ],
+        'bad',
+      ),
+    /Embed recipe bitmaps/,
+  )
+})
+test('map crops use original 16-bit atlas pixels and survive snapshots', async () => {
+  const state = edit([
+    ['atlas', 'pair', heights, 2, ['left', 'right']],
+    ...flat.slice(0, 2),
+    ['add', 'ground', 'terrain', { heightmap: '$pair.right' }],
+  ])
+  const replay = edit(snapshot(state))
+  const source = mapSource(
+    '$pair.right',
+    new Map([[heights, { naturalWidth: 2, naturalHeight: 2 }]]),
+    replay.sheets,
+  )
+  const { samples, info } = await sampleMap(source, 16, 'heightmap')
+  assert.deepEqual(info, [1, 2, 16])
+  assert.ok(Math.abs(samples[0] - 256 / 65535) < 1e-8)
+  assert.equal(samples.at(-1), 1)
+})
+test('rejected terrain maps have actionable diagnostics', async () => {
+  for (const options of [
+    { splatmap: 1 },
+    { heightmap: ' ' },
+    { heightmap: null },
+    { splatmap: zones, surface: [['grass', 3]] },
+  ])
+    assert.throws(
+      () => edit([...flat.slice(0, 2), ['add', 'ground', 'terrain', options]]),
+      /#3 add.*help: terrain/,
+    )
+  await assert.rejects(map(heights, 'splatmap'), /RGB/)
+  await assert.rejects(map('data:image/png;base64,AAAA'), /PNG/)
 })

@@ -58,7 +58,8 @@ const groups = {
   scenes: [
     'scene name',
     'source embeddedModel',
-    'instance scene id P? parent?',
+    'instance scene id P? parent? options?',
+    'override id patchOrNull',
     'node id parent? P?',
     'add id component options?',
     'on id event action',

@@ -19,12 +19,12 @@ export function createHistory(rebuild) {
 
   // A worker can reject a budget. Publish the snapshot and move the cursor
   // only once the entire replacement (including its levels) is ready.
-  function stage(state, publish) {
+  function stage(state, publish, previous) {
     function finish(count) {
       tri = count
       return publish()
     }
-    const pending = rebuild(state)
+    const pending = rebuild(state, previous, tri)
     return pending instanceof Promise ? pending.then(finish) : finish(pending)
   }
   function commit(state) {
@@ -58,6 +58,16 @@ export function createHistory(rebuild) {
     stats,
     counts,
     commit,
+    // An external revision replaces the current render without consuming an undo slot.
+    refresh(state) {
+      return stage(
+        state,
+        () => {
+          states[cursor] = state
+        },
+        states[cursor],
+      )
+    },
     step,
   }
 }

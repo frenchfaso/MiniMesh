@@ -3,7 +3,7 @@ import { addSheet } from '../surface/sheets.js'
 import { assetOptions } from '../assets/options.js'
 import { apply } from '../model/model.js'
 import { appendRecipe, commandError } from '../api/commands.js'
-import { check, identifier, triple } from '../animation/schema.js'
+import { check, identifier, triple, record } from '../animation/schema.js'
 import { addComponent } from './nodes.js'
 
 const empty = () => ({ items: [], palette: new Map(), motion: [], nodes: new Map() })
@@ -16,6 +16,7 @@ const ops = new Set([
   'scene',
   'unload',
   'instance',
+  'override',
   'node',
   'add',
   'on',
@@ -46,6 +47,31 @@ function editGraph(nodes, scenes, [op, id, a, b, c]) {
     return
   }
   const node = get(id)
+  if (op === 'override') {
+    if (a === null) {
+      delete node.override
+      return
+    }
+    check(record(a) && Object.keys(a).length, 'Expected {p,r,s,visible} or null')
+    const patch = { ...node.override }
+    for (const [key, value] of Object.entries(a)) {
+      check(['p', 'r', 's', 'visible'].includes(key), 'Unknown override ' + key)
+      if (value === null) delete patch[key]
+      else {
+        const v = key === 's' && typeof value === 'number' ? [value, value, value] : value
+        check(
+          key === 'visible'
+            ? typeof v === 'boolean'
+            : triple(v) && (key !== 's' || v.every((x) => x > 0)),
+          'Expected XYZ, positive scale or boolean visibility',
+        )
+        patch[key] = v
+      }
+    }
+    if (Object.keys(patch).length) node.override = patch
+    else delete node.override
+    return
+  }
   if (op === 'stamp' || op === 'scatter') return editLand(node, op, a, b, scenes)
   if (op === 'remove' && a !== undefined) {
     check(typeof a === 'string' && Object.hasOwn(node.components, a), 'Unknown component ' + a)
@@ -177,6 +203,7 @@ export function editProject(state, edits, indices) {
           save({ ...model, nodes: structuredClone(model.nodes) })
         if (model.asset && (op === 'node' || op === 'instance'))
           throw Error('Use asset on a model scene. Start a new scene for instances')
+        if (op === 'instance') check(row.length <= 5, 'Only @assets take link options')
         editGraph(model.nodes, scenes, row)
         if (op === 'instance') {
           const seen = new Set()

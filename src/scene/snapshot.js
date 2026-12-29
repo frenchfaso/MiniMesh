@@ -15,7 +15,11 @@ function cage(o) {
   }
   return { shape, vertices, faces, ...(flow && { flow }) }
 }
-export function snapshot(state) {
+export function snapshot(state, links) {
+  // Library saves keep references. Portable snapshots always inline dependencies.
+  const excluded = new Set()
+  for (const link of links?.values() ?? []) for (const id of link.scenes) excluded.add(id)
+  const source = (id) => (links?.has(id) ? '@' + links.get(id).name : id)
   const rows = [],
     sheets = new Set()
   function track(path) {
@@ -80,19 +84,29 @@ export function snapshot(state) {
     if (model.asset) rows.push(['asset', model.asset])
     for (const n of model.nodes?.values() ?? []) {
       rows.push(
-        n.source ? ['instance', n.source, n.id, n.p, n.parent] : ['node', n.id, n.parent, n.p],
+        n.source
+          ? ['instance', source(n.source), n.id, n.p, n.parent]
+          : ['node', n.id, n.parent, n.p],
       )
+      if (n.override) rows.push(['override', n.id, n.override])
       for (const [type, opts] of Object.entries(n.components)) rows.push(['add', n.id, type, opts])
       for (const op of ['stamp', 'scatter'])
-        for (const [key, spec] of n[op] ?? []) rows.push([op, n.id, key, spec])
+        for (const [key, spec] of n[op] ?? [])
+          rows.push([
+            op,
+            n.id,
+            key,
+            op === 'scatter' ? { ...spec, source: source(spec.source) } : spec,
+          ])
     }
     for (const n of model.nodes?.values() ?? [])
       for (const signal of n.signals) rows.push(['on', n.id, ...signal])
   }
   if (state.active) {
     // Declare all definitions first, including forward references.
-    for (const name of state.scenes.keys()) rows.push(['scene', name])
+    for (const name of state.scenes.keys()) if (!excluded.has(name)) rows.push(['scene', name])
     for (const [name, model] of state.scenes) {
+      if (excluded.has(name)) continue
       rows.push(['scene', name])
       write(model)
     }

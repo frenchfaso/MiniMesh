@@ -226,42 +226,58 @@ function patch(d, x, z, side, indices, own) {
   return levels
 }
 
-export async function landscape(runtime, sources, images, sheets) {
+// Keep the expensive field, materials and patch buffers while only the
+// source of a tree/prop changes. Each graph still owns its transforms.
+async function terrainLayer(runtime, images, sheets, previous) {
   const { entry, def } = runtime.land
+  const slope = runtime.config.motor?.slope ?? 45
+  if (previous?.def === def && previous.slope === slope && previous.id === entry.id) {
+    previous.refs++
+    return previous
+  }
+  const field = await evaluate(entry.components.terrain, entry.stamp ?? new Map(), images, sheets)
+  const side = Math.min(64, field.n)
+  const indices = [1, 2, 4, 8].map((s) => patchIndex(side, s))
+  const resources = []
+  const own = (obj) => {
+    resources.push(obj)
+    return obj
+  }
+  const dispose = () => resources.forEach((o) => o.dispose())
+  try {
+    const materials = finishes(field, def.palette, images, own, slope, sheets)
+    const patches = []
+    for (let z = 0; z < field.n; z += side)
+      for (let x = 0; x < field.n; x += side) patches.push(patch(field, x, z, side, indices, own))
+    return { def, id: entry.id, slope, field, side, materials, patches, refs: 1, dispose }
+  } catch (e) {
+    dispose()
+    throw e
+  }
+}
+export async function landscape(runtime, sources, images, sheets, previous) {
+  const { entry } = runtime.land
   const rules = entry.stamp ?? new Map()
-  const field = await evaluate(entry.components.terrain, rules, images, sheets)
-  const system = worldSurface(field, runtime)
+  const layer = await terrainLayer(runtime, images, sheets, previous)
+  const { field, side, materials, patches } = layer
   const owned = [],
     own = (v) => {
       owned.push(v)
       return v
     }
-  const dispose = () => owned.forEach((obj) => obj.dispose())
+  const dispose = () => {
+    owned.forEach((obj) => obj.dispose())
+    if (!--layer.refs) layer.dispose()
+  }
   try {
+    const system = worldSurface(field, runtime)
     const root = entry.object
-    const side = Math.min(64, field.n)
-    const indices = [1, 2, 4, 8].map((s) => patchIndex(side, s))
-    const materials = finishes(
-      field,
-      def.palette,
-      images,
-      own,
-      runtime.config.motor?.slope ?? 45,
-      sheets,
-    )
-    const chunks = []
-    for (let z = 0; z < field.n; z += side)
-      for (let x = 0; x < field.n; x += side) {
-        const levels = patch(field, x, z, side, indices, own)
-        const mesh = new T.Mesh(levels[0], materials.solid)
-        mesh.name = entry.path
-        root.add(mesh)
-        chunks.push({
-          mesh,
-          levels,
-          center: levels[0].boundingSphere.center.clone().add(system.origin),
-        })
-      }
+    const chunks = patches.map((levels) => {
+      const mesh = new T.Mesh(levels[0], materials.solid)
+      mesh.name = entry.path
+      root.add(mesh)
+      return { mesh, levels, center: levels[0].boundingSphere.center.clone().add(system.origin) }
+    })
     const instances = Object.create(null)
     let planted = 0,
       extraTri = 0,
@@ -362,6 +378,7 @@ export async function landscape(runtime, sources, images, sheets) {
     }
     return {
       ...system,
+      layer,
       triangles,
       vertices: chunks.length * (side + 1) ** 2 + extraVertices,
       bounds,

@@ -6,7 +6,8 @@ import {
   materialData,
   clipData,
 } from './assets/library.js'
-import { project, projects, useProject } from './assets/projects.js'
+import { updatedLinks, attachLinks, linkInfo } from './assets/links.js'
+import { project, projects, useProject, watchProjects } from './assets/projects.js'
 import { resolveAssets } from './assets/resolve.js'
 import { setupLibrary } from './viewport/library.js'
 import { snapshot } from './scene/snapshot.js'
@@ -72,6 +73,33 @@ import { inspect } from './model/model.js'
 
 const help = createHelp(guide)
 let webmcp = null
+let linkError, deferred
+async function syncLinks() {
+  const state = history.state
+  if (!state.links?.size) {
+    linkError = null
+    return
+  }
+  if (playback.playing) {
+    deferred = true
+    return
+  }
+  try {
+    const next = await updatedLinks(state)
+    if (next) {
+      next.images = await prepareImages(next, state.images)
+      if (playback.playing) {
+        deferred = true
+        return
+      }
+      await history.refresh(next)
+    }
+    linkError = null
+  } catch (e) {
+    if (playback.playing) deferred = true
+    else linkError = e.message
+  }
+}
 const history = createHistory(rebuild)
 
 async function exportModel(binaryFormat, settings, file = false) {
@@ -128,7 +156,7 @@ function command(msg, assets) {
   if (msg === 'projects') return projects()
   if (msg === 'assets') return listAssets(state)
   if (msg === 'nodes') return catalog()
-  if (msg === 'tree') return graphQuery(msg)
+  if (msg === 'tree') return { ...graphQuery(msg), ...linkInfo(state) }
   if (msg === 'playback') return playback.info()
   if (msg === 'gamepads') return inspectGamepads()
   if (msg === 'animation' || msg === 'rig') return inspectMotion(playback.animation, msg)
@@ -156,6 +184,7 @@ function command(msg, assets) {
       ...gameAssets.summary(),
       ...history.counts(),
       project,
+      ...(linkError && state.links?.size && { linkError }),
       webmcp: webmcp?.api ?? null,
       ...(playback.animation && { clips: playback.animation.clips.size }),
       ...((playback.animation || state.nodes?.size) && { playback: playback.info() }),
@@ -223,7 +252,8 @@ function command(msg, assets) {
   if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2], args[3])
   if (['terrain', 'ground', 'route', 'ray'].includes(op)) return terrainQuery(op, ...args)
   if (op === 'nodes') return catalog(args[0])
-  if (op === 'tree' || op === 'components') return graphQuery(op, args[0])
+  if (op === 'tree') return { ...graphQuery(op, args[0]), ...linkInfo(state) }
+  if (op === 'components') return graphQuery(op, args[0])
   if (op === 'help')
     return typeof args[0] === 'object' ? help.discover(args[0]) : help.read(args[0], args[1])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
@@ -292,13 +322,22 @@ function command(msg, assets) {
   if (batch[0][0] === 'open')
     return readAsset(batch[0][1], state, batch[0][2], batch[0][3]).then((rows) => command(rows))
   const indices = []
-  const expanded = resolveAssets(batch, state, undefined, indices)
+  const links = new Map(state.links)
+  for (const row of batch) {
+    if (row[0] === 'clear') break
+    if (
+      (row[0] === 'scene' || row[0] === 'unload') &&
+      [...links.values()].some((link) => link.scenes.has(row[1]))
+    )
+      throw Error('Linked source. Open the asset in another tab or use override on the instance')
+  }
+  const expanded = resolveAssets(batch, state, undefined, indices, links)
   if (expanded instanceof Promise)
-    return expanded.then((rows) => applyBatch(checkBatch(rows), assets, indices))
-  return applyBatch(batch, assets)
+    return expanded.then((rows) => applyBatch(checkBatch(rows), assets, indices, links))
+  return applyBatch(batch, assets, undefined, links)
 }
 
-function applyBatch(batch, assets, indices) {
+function applyBatch(batch, assets, indices, links) {
   const { state } = history
   if (batch.length === 1 && ['undo', 'redo'].includes(batch[0][0])) return history.step(...batch[0])
   const fit = batch.at(-1)?.[0] === 'frame' ? batch.pop() : null
@@ -336,7 +375,7 @@ function applyBatch(batch, assets, indices) {
         c[2] = c[2].map((key) => (typeof key === 'string' ? projectionView(key, show?.draft) : key))
       texturePaths(c, (p) => (cellPath(p) ? p : resolve(p)))
     })
-    const pending = edits.length ? editProject(state, edits, editIndices) : null
+    const pending = edits.length ? attachLinks(editProject(state, edits, editIndices), links) : null
     const images = pending && prepareImages(pending, state.images)
     function commit(loaded) {
       const result = pending && history.commit({ ...pending, images: loaded })
@@ -369,7 +408,8 @@ async function boot() {
   setupImport()
   let queued = null
   function dispatch(msg, assets) {
-    const job = queued ? queued.then(() => command(msg, assets)) : command(msg, assets)
+    const execute = () => (msg === syncLinks ? syncLinks() : command(msg, assets))
+    const job = queued ? queued.then(execute) : execute()
     if (job instanceof Promise) {
       const tail = job
         .catch(() => {})
@@ -383,9 +423,32 @@ async function boot() {
       (Array.isArray(msg[0]) || ['useProject', 'save', 'import'].includes(msg[0]))
     )
       Promise.resolve(job).then(refreshLibrary, () => {})
+    const op = Array.isArray(msg) ? (Array.isArray(msg[0]) ? msg[0][0] : msg[0]) : msg
+    if (['undo', 'redo', 'useProject', 'save', 'import', 'open'].includes(op))
+      Promise.resolve(job).then(requestSync, () => {})
     return job
   }
   const refreshLibrary = setupLibrary(history)
+  let scheduled = false
+  function requestSync() {
+    if (scheduled || (!queued && !history.state.links?.size)) return
+    scheduled = true
+    queueMicrotask(() => {
+      scheduled = false
+      dispatch(syncLinks).then(refreshLibrary)
+    })
+  }
+  watchProjects(() => {
+    refreshLibrary()
+    requestSync()
+  })
+  playback.onExit(() => {
+    if (deferred) {
+      deferred = false
+      requestSync()
+    }
+  })
+  window.addEventListener('focus', requestSync)
   window.mm = dispatch
   webmcp = await registerWebMCP(dispatch, guide, window, painted)
   const hot = import.meta.hot

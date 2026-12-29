@@ -1,4 +1,3 @@
-import { watchProjects } from '../assets/projects.js'
 import { thumbnail } from './views.js'
 import { assetFilter, assets } from '../assets/library.js'
 
@@ -154,6 +153,5 @@ export function setupLibrary(history) {
     e.preventDefault()
     show()
   })
-  watchProjects(refresh)
   return refresh
 }

@@ -1,6 +1,6 @@
 import { terrainMaps } from '../terrain/schema.js'
 import { Group, Vector3 } from 'three'
-import { check, xyz } from '../animation/schema.js'
+import { check, xyz, rad } from '../animation/schema.js'
 import { cameras, motors, controllerType } from './nodes.js'
 
 // Three.js owns the hierarchy. Paths and components are just indices into it.
@@ -11,6 +11,15 @@ export function instantiate(state, mount) {
     actors = [],
     zones = [],
     links = []
+  const dynamic = new Set()
+  function place(object, node) {
+    const patch = node.override
+    object.position.fromArray(node.rest ?? patch?.p ?? node.p)
+    const [x, y, z] = patch?.r ?? [0, 0, 0]
+    object.rotation.set(x * rad, y * rad, z * rad)
+    object.scale.fromArray(patch?.s ?? [1, 1, 1])
+    object.visible = patch?.visible ?? true
+  }
   const roles = new Map()
   const anchors = [],
     solids = []
@@ -27,7 +36,7 @@ export function instantiate(state, mount) {
       const path = prefix + n.id
       const object = new Group()
       object.name = n.id
-      object.position.fromArray(n.p)
+      place(object, n)
       const owner = n.parent ? local.get(n.parent) : parent
       owner.add(object)
       local.set(n.id, object)
@@ -65,6 +74,7 @@ export function instantiate(state, mount) {
   let actor
   const eye = new Vector3()
   if (body) {
+    dynamic.add(body.object)
     const { name, parts: required } = controllerType(motor, camera ?? 'orbit')
     controls = name
     for (const type of required) {
@@ -98,6 +108,12 @@ export function instantiate(state, mount) {
       'Add a motor to the player',
     )
   if (land) {
+    const unit = new Vector3(1, 1, 1)
+    for (let o = land.entry.object; o; o = o.parent)
+      check(
+        !o.rotation.x && !o.rotation.y && !o.rotation.z && o.scale.equals(unit),
+        'Terrain supports translation only',
+      )
     check(!body || !inside(land.entry.object, body.object), 'Terrain must be outside player')
     for (const n of anchors)
       check(!inside(land.entry.object, n.object), 'Cannot snap terrain to itself')
@@ -117,6 +133,7 @@ export function instantiate(state, mount) {
       'Signal needs a matching trigger or motor',
     )
     const target = local.get(id)
+    dynamic.add(target)
     check(!body || !inside(body.object, target), 'Cannot move or hide the player through a signal')
     check(!course || !inside(course.object, target), 'Cannot move or hide the gym through a signal')
     check(!land || !inside(land.entry.object, target), 'Cannot move or hide terrain via signal')
@@ -141,9 +158,7 @@ export function instantiate(state, mount) {
   }
   function reset() {
     for (const n of nodes.values()) {
-      n.object.position.fromArray(n.rest ?? n.p)
-      n.object.rotation.set(0, 0, 0)
-      n.object.visible = true
+      place(n.object, n)
       n.inside = false
     }
     root.updateMatrixWorld(true)
@@ -168,6 +183,7 @@ export function instantiate(state, mount) {
     }
     return structuredClone({
       p: xyz(n.object.position),
+      ...(n.override && { override: n.override }),
       visible: n.object.visible,
       ...parts,
       ...(n.stamp?.size && { stamp: [...n.stamp.keys()] }),
@@ -177,6 +193,7 @@ export function instantiate(state, mount) {
   }
   return {
     root,
+    dynamic,
     land,
     anchors,
     solids,

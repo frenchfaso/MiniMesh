@@ -14,6 +14,7 @@ export function placement(asset, meshes, parent, path) {
   const materials = meshes.map((m) => m.material)
   let level = 0
   function select(camera, forced) {
+    const before = level
     const last = asset.levels.length - 1
     if (forced !== null) level = Math.min(last, forced)
     else if (last) {
@@ -32,6 +33,7 @@ export function placement(asset, meshes, parent, path) {
       meshes[i].geometry = asset.levels[level][i]
       if (asset.materials) meshes[i].material = asset.materials[i]
     }
+    return before !== level
   }
   function restore() {
     for (let i = 0; i < meshes.length; i++) {
@@ -54,11 +56,19 @@ export function placement(asset, meshes, parent, path) {
 
 export function createAssets() {
   let placements = [],
+    batches,
+    first,
     forced = null
   return {
-    install(next) {
+    install(next, groups) {
+      batches = groups
+      first = true
       placements = next
       forced = null
+    },
+    rebatch(groups) {
+      batches = groups
+      first = true
     },
     preview(level) {
       if (
@@ -73,13 +83,19 @@ export function createAssets() {
       return this.stats()
     },
     stats() {
-      return placements.length ? { assets: placements.map((p) => p.info()) } : {}
+      return {
+        ...batches?.stats(),
+        ...(placements.length && { assets: placements.map((p) => p.info()) }),
+      }
     },
     draw(camera, render) {
       if (!placements.length) return render()
       camera.updateMatrixWorld()
       try {
-        for (const p of placements) p.select(camera, forced)
+        let changed = first
+        for (const p of placements) if (p.select(camera, forced)) changed = true
+        if (changed) batches?.regroup()
+        first = false
         return render()
       } finally {
         for (const p of placements) p.restore()

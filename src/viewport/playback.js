@@ -15,6 +15,7 @@ const ghosts = [0x629eff, 0xffac76].map(
     }),
 )
 export function createPlayback(stage, views, invalidate) {
+  let afterExit
   let controller,
     runtime,
     imports = [],
@@ -41,6 +42,7 @@ export function createPlayback(stage, views, invalidate) {
       graph: () => runtime,
       onExit: (gym) => {
         if (gym) clearPlayback()
+        if (afterExit) queueMicrotask(afterExit)
         if (playStart !== undefined) {
           for (const motion of imports) motion.restore(motion.saved)
           playStart = undefined
@@ -374,6 +376,9 @@ export function createPlayback(stage, views, invalidate) {
   }
   return {
     connect,
+    onExit(fn) {
+      afterExit = fn
+    },
     leave: () => controller?.exit(),
     install,
     command,

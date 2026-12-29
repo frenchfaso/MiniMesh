@@ -2,7 +2,8 @@ import { check, identifier } from '../animation/schema.js'
 import { commandError } from '../api/commands.js'
 import { remap } from '../animation/retarget.js'
 import { texturePaths } from '../model/materials.js'
-import { lookup } from './library.js'
+import { lookup, digest } from './library.js'
+import { project } from './projects.js'
 import { cellPath } from '../surface/sheets.js'
 
 const ref = (v) => typeof v === 'string' && v.startsWith('@')
@@ -22,8 +23,15 @@ export function slots(row, material, model, bitmap) {
   texturePaths(row, bitmap)
 }
 // Expand once into native replayable commands before the usual atomic commit.
-// Versions are pinned in the recipe. A later library change cannot mutate a level.
-export function resolveAssets(batch, state, read = lookup, indices) {
+// The editor keeps a small link table alongside the portable, expanded recipe.
+export function resolveAssets(
+  batch,
+  state,
+  read = lookup,
+  indices,
+  links = new Map(state.links),
+  refresh = [],
+) {
   const refs = new Map()
   let index = 0
   const visit = (v) => {
@@ -36,15 +44,31 @@ export function resolveAssets(batch, state, read = lookup, indices) {
     if (row[0] === 'retarget') visit(row[1])
     index++
   }
-  if (!refs.size) return batch
+  for (const name of refresh) refs.set('@' + name, 0)
+  for (const row of batch) {
+    if (row[0] === 'instance' && row.length > 5) {
+      const o = row[5]
+      check(
+        ref(row[1]) && o && typeof o.live === 'boolean' && Object.keys(o).length === 1,
+        'Use {live:false} only with @assets',
+      )
+    }
+    if (row[0] === 'scatter' && row[3]?.live !== undefined)
+      check(ref(row[3].source) && typeof row[3].live === 'boolean', 'Use boolean live with @assets')
+  }
+  if (!refs.size) {
+    if (batch.some((row) => row[0] === 'clear')) links.clear()
+    return batch
+  }
   async function fetchAsset([id, i]) {
     try {
       return [id, await read(id.slice(1))]
     } catch (error) {
+      if (!batch[i]) throw error
       throw commandError(i, batch[i], error.message)
     }
   }
-  return Promise.all([...refs].map(fetchAsset)).then((entries) => {
+  return Promise.all([...refs].map(fetchAsset)).then(async (entries) => {
     const library = new Map(entries),
       out = []
     let active = state.active
@@ -55,18 +79,71 @@ export function resolveAssets(batch, state, read = lookup, indices) {
       check(item && kinds.includes(item.kind), 'Expected ' + kinds.join(' or ') + ' for ' + id)
       return item
     }
-    function model(id) {
+    const allocated = new Map()
+    const previous = new Map()
+    if (refresh.length)
+      for (const [id, link] of state.links)
+        if (link.project === project) previous.set(link.name, id)
+    async function model(id, live, stack = []) {
       if (!ref(id)) return id
       check(active, 'Name the level with scene first')
+      check(stack.length < 32 && !stack.includes(id), 'Prefab cycle or depth limit at ' + id)
+      const name = id.slice(1).trim()
+      if (!library.has(id)) library.set(id, await read(name))
       const asset = get(id, 'model', 'scene')
-      const prefix = 'lib_' + asset.hash.slice(0, 20)
+      const key = (live ? 'live' : 'pin') + id
+      if (allocated.has(key)) return allocated.get(key)
+      // Two names with identical geometry must diverge when only one changes.
+      let version = asset.hash
+      if (live) version = await digest([project, name])
+      else if (asset.references?.length) {
+        // A pinned parent also pins the currently published child revisions.
+        const children = []
+        for (const child of asset.references)
+          children.push(await model('@' + child, false, [...stack, id]))
+        version = await digest([asset.hash, children])
+      }
+      const base = 'lib_' + version.slice(0, 20)
+      // A portable archive may already contain the old source under this ID.
+      // Keep that copy frozen, even when the author adds a fresh live instance.
+      let prefix = base
+      if (live && asset.rev != null) {
+        const existing = [...links].find(([, v]) => v.name === name && v.project === project)
+        prefix = existing?.[0] ?? previous.get(name)
+        if (!prefix) {
+          prefix = base
+          for (let i = 1; loaded.has(prefix); i++) prefix = base + '_' + i
+        }
+      }
       if (!loaded.has(prefix)) {
         const rows = namespace(asset.data, asset.scene, prefix)
-        for (const row of rows) if (row[0] === 'scene') loaded.add(row[1])
+        const scenes = new Set(),
+          sheets = new Set()
+        for (const row of rows) {
+          if (row[0] === 'scene') scenes.add(row[1])
+          if (row[0] === 'atlas') sheets.add(row[1])
+          await linkRow(row, live, [...stack, id])
+        }
+        for (const scene of scenes) {
+          check(!loaded.has(scene), 'Reserved library scene ' + scene)
+          loaded.add(scene)
+        }
+        if (live) links.set(prefix, { project, name, rev: asset.rev ?? 0, scenes, sheets })
         out.push(...rows, ['scene', active])
       }
+      allocated.set(key, prefix)
       return prefix
     }
+    async function linkRow(row, live, stack) {
+      if (row[0] === 'instance' && ref(row[1])) {
+        row[1] = await model(row[1], live && row[5]?.live !== false, stack)
+        if (row.length > 5) row.pop()
+      } else if (row[0] === 'scatter' && ref(row[3]?.source)) {
+        row[3].source = await model(row[3].source, live && row[3].live !== false, stack)
+        delete row[3].live
+      }
+    }
+    for (const name of refresh) await model('@' + name, true)
     function material(id) {
       if (!ref(id)) return id
       const item = get(id, 'material'),
@@ -86,6 +163,8 @@ export function resolveAssets(batch, state, read = lookup, indices) {
         if (op === 'clear') {
           active = undefined
           loaded.clear()
+          links.clear()
+          allocated.clear()
           materials.clear()
         }
         if (op === 'scene') {
@@ -99,7 +178,8 @@ export function resolveAssets(batch, state, read = lookup, indices) {
           out.push(['clip', value, ...clip.slice(2)], ...remap(tracks, row[3] ?? {}, row[4]))
           continue
         }
-        slots(row, material, model, bitmap)
+        await linkRow(row, true, [])
+        slots(row, material, (x) => x, bitmap)
         out.push(row)
       } catch (error) {
         throw commandError(i, row, error.message)
@@ -127,13 +207,14 @@ function namespace(recipe, active, prefix) {
     return '$' + alias + value.slice(end)
   }
   const scene = (name) => {
+    if (ref(name)) return name
     check(names.has(name) && identifier(name), 'Missing dependency in saved project')
     return names.get(name)
   }
   for (const row of rows) {
     const op = row[0]
     check(
-      !['clear', 'save', 'open', 'import', 'undo', 'redo'].includes(op),
+      !['clear', 'useProject', 'save', 'open', 'import', 'undo', 'redo'].includes(op),
       'Unsupported library dependency ' + op,
     )
     if (op === 'scene' || op === 'unload') row[1] = scene(row[1])

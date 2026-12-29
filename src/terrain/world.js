@@ -28,17 +28,17 @@ export function worldSurface(data, runtime) {
       item.active = true
       for (let o = node.object; o; o = o.parent) if (!o.visible) item.active = false
       const { offset, box: extent } = node.components.collider
-      box.setFromCenterAndSize(
-        node.object.localToWorld(tmp.fromArray(offset)),
-        extentVector.fromArray(extent),
-      )
+      node.object.updateWorldMatrix(true, false)
+      box
+        .setFromCenterAndSize(tmp.fromArray(offset), extentVector.fromArray(extent))
+        .applyMatrix4(node.object.matrixWorld)
     }
   }
   for (const node of runtime.anchors) {
     const p = node.object.getWorldPosition(tmp)
     const h = height(p.x, p.z)
     check(h !== null, 'Snap outside terrain: ' + node.path)
-    p.y = h + node.p[1]
+    p.y = h + (node.override?.p ?? node.p)[1]
     node.object.position.copy(node.object.parent.worldToLocal(p))
     node.rest = node.object.position.toArray()
   }

@@ -2,6 +2,7 @@ import { uvWarnings } from '../surface/check.js'
 import { cellPath, channelPath, imagePaths, rectangles } from '../surface/sheets.js'
 import { resolveMaterial } from '../surface/recipe.js'
 import { buildAsset } from '../assets/build.js'
+import { staticBatches } from '../assets/instances.js'
 import { placement } from '../assets/runtime.js'
 import * as T from 'three/webgpu'
 import { instantiate } from '../scene/runtime.js'
@@ -340,7 +341,60 @@ let release
 export function importedModel() {
   return current?.external ? current : null
 }
-export function rebuild(state) {
+// A saved static leaf can change topology without changing its parent graph.
+// Stage its meshes once, keep the other nodes, colliders and terrain in place.
+// Complex graph/rig/LOD changes use the transactional assembly path below.
+function swapLeaf(state, previous, triangles) {
+  if (!graph?.batches || state.scenes.size !== previous.scenes.size) return
+  const changes = [...state.scenes].filter(([key, def]) => previous.scenes.get(key) !== def)
+  if (changes.length !== 1) return
+  const [[name, def]] = changes
+  const old = previous.scenes.get(name)
+  const prior = current.byDef.get(old)
+  if (
+    !prior ||
+    prior === current ||
+    prior.animation ||
+    prior.asset ||
+    prior.external ||
+    old.nodes.size ||
+    def.nodes.size ||
+    def.asset ||
+    def.source ||
+    def.motion.length ||
+    [...(graph.land?.entry.scatter?.values() ?? [])].some((rule) => rule.source === name)
+  )
+    return
+  const targets = current.sceneInstances.filter((entry) => entry.def === old)
+  if (!targets.length || targets.some(({ parent }) => graph.dynamic.has(parent))) return
+  const model = compileModel(def, state.images, null, state.sheets)
+  if (model.context.recipes.some((p) => p.auto)) {
+    model.dispose()
+    return
+  }
+  graph.batches.dispose()
+  for (const [i, entry] of targets.entries()) {
+    for (const { obj } of entry.cache.values()) obj?.removeFromParent()
+    entry.cache.clear()
+    model.mount(entry.parent, i > 0, entry.cache)
+    entry.items = def.items
+    entry.def = def
+  }
+  current.byDef.delete(old)
+  current.byDef.set(def, model)
+  current.definitions = [...current.byDef.values()]
+  current.sheets = state.sheets
+  graph.batches = staticBatches(graph, current.sceneInstances)
+  gameAssets.rebatch(graph.batches)
+  prior.dispose()
+  invalidate()
+  return triangles + (model.triangles - prior.triangles) * targets.length
+}
+export function rebuild(state, previous, triangles) {
+  if (previous) {
+    const count = swapLeaf(state, previous, triangles)
+    if (count !== undefined) return count
+  }
   const defs = new Set()
   function visit(def) {
     if (!def || defs.has(def)) return
@@ -352,7 +406,7 @@ export function rebuild(state) {
   }
   if (state.active) visit(state.scenes.get(state.active))
   const external = [...defs].filter((def) => def.source)
-  if (!external.length) return assemble(state, new Map())
+  if (!external.length) return assemble(state, new Map(), previous)
   return import('../assets/external.js').then(async ({ externalModel }) => {
     const ready = new Map()
     try {
@@ -361,10 +415,10 @@ export function rebuild(state) {
       for (const m of ready.values()) m.dispose()
       throw error
     }
-    return assemble(state, ready)
+    return assemble(state, ready, previous)
   })
 }
-function assemble(state, ready) {
+function assemble(state, ready, previousState) {
   const models = new Map(ready),
     copies = [],
     mounts = []
@@ -373,15 +427,33 @@ function assemble(state, ready) {
   const sources = new Map()
   const composed = !!state.nodes?.size
   const instances = []
+  // Definitions are immutable. Reuse unchanged static sources and baked LOD
+  // buffers, cloning only the placement objects into the staged graph.
+  const retained = new Set()
+  const reusable =
+    composed &&
+    current?.byDef &&
+    current.sheets?.size === state.sheets.size &&
+    [...state.sheets].every(([id, sheet]) => current.sheets.get(id) === sheet)
+  function compiled(def) {
+    if (!models.has(def)) {
+      const previous = reusable && def !== main && current.byDef.get(def)
+      if (previous && !previous.animation && !previous.external && previous !== current) {
+        models.set(def, previous)
+        retained.add(previous)
+      } else
+        models.set(def, compileModel(def, state.images, composed ? null : current, state.sheets))
+    }
+    return models.get(def)
+  }
   function mount(def, parent, path) {
     const copy = ready.has(def) ? !!ready.get(def).instances.length : models.has(def)
-    if (!models.has(def))
-      models.set(def, compileModel(def, state.images, composed ? null : current, state.sheets))
-    const model = models.get(def)
+    const model = compiled(def)
     triangles += model.triangles
     if (!parent) return
     const mounted = new Map()
-    const a = model.mount(parent, copy, mounted)
+    const a = model.mount(parent, copy || retained.has(model), mounted)
+    if (retained.has(model)) for (const { obj } of mounted.values()) if (obj) obj.visible = true
     if (def.asset || model.context.recipes.some((p) => p.auto))
       mounts.push({
         model,
@@ -391,19 +463,27 @@ function assemble(state, ready) {
       })
     if (path)
       instances.push({
+        def,
+        parent,
         path,
         items: def.items,
         cache: mounted,
+        animated: !!a || !!model.clips?.length || !!model.info?.rigged,
         imported: model.external ? model : null,
       })
     else model.mounted = mounted
     if (copy && a) copies.push(a)
     return a
   }
-  function dispose(keep) {
+  function dispose(keep, shared = retained) {
+    next?.batches?.dispose()
     next?.ground?.dispose()
     for (const a of copies) a.rig.dispose()
-    for (const model of models.values()) model.dispose(keep)
+    for (const model of models.values()) {
+      if (!shared.has(model)) model.dispose(keep)
+      // Release the previous hierarchy only after a successful swap.
+      else if (shared !== retained) for (const mesh of model.surfaces) mesh.removeFromParent()
+    }
   }
   const main = state.active ? state.scenes.get(state.active) : state
   try {
@@ -416,8 +496,7 @@ function assemble(state, ready) {
           const def = state.scenes.get(rule.source)
           if ((!def?.items.length && !def?.source) || def.nodes.size || def.motion.length)
             throw Error('Scatter needs a static model scene: ' + rule.source)
-          if (!models.has(def)) models.set(def, compileModel(def, state.images, null, state.sheets))
-          const source = models.get(def)
+          const source = compiled(def)
           if (
             source.external &&
             (source.info.rigged ||
@@ -448,10 +527,17 @@ function assemble(state, ready) {
     const placements = []
     try {
       for (const [def, model] of assets)
-        model.asset = await buildAsset(model.surfaces, def.asset ?? { lods: 1 }, model.context)
+        if (!retained.has(model))
+          model.asset = await buildAsset(model.surfaces, def.asset ?? { lods: 1 }, model.context)
       if (next?.land) {
         const { landscape } = await import('../terrain/render.js')
-        next.ground = await landscape(next, sources, state.images, state.sheets)
+        next.ground = await landscape(
+          next,
+          sources,
+          state.images,
+          state.sheets,
+          reusable ? graph?.ground?.layer : null,
+        )
         triangles += next.ground.triangles
       }
       for (const { model, meshes, parent, path } of mounts)
@@ -464,6 +550,11 @@ function assemble(state, ready) {
   }
   function publish(placements) {
     const model = models.get(main)
+    if (previousState && playback.playing) {
+      dispose(current)
+      throw Error('Update deferred until Play ends')
+    }
+    if (composed) next.batches = staticBatches(next, instances)
     playback.leave()
     world.clear()
     if (composed) world.add(next.root)
@@ -472,10 +563,12 @@ function assemble(state, ready) {
       model.mount(world, false, model.mounted)
       if (model.asset) placements.push(placement(model.asset, model.surfaces, world))
     }
-    gameAssets.install(placements)
+    gameAssets.install(placements, next?.batches)
+    model.byDef = models
+    model.sheets = state.sheets
     model.definitions = [...models.values()]
     model.sceneInstances = instances
-    release?.(model)
+    release?.(model, retained)
     release = dispose
     graph = next
     current = model

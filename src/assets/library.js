@@ -1,6 +1,7 @@
 import { identifier, check } from '../animation/schema.js'
 import { cellPath } from '../surface/sheets.js'
 import { project, transaction } from './projects.js'
+import { snapshot } from '../scene/snapshot.js'
 import { maps } from '../model/materials.js'
 
 export const kinds = ['scene', 'model', 'texture', 'material', 'animation']
@@ -43,9 +44,25 @@ export async function storeAssets(entries, replace = false, importing = false, i
     // The head and all name checks share one serializable transaction.
     // Allocate a revision per changed name, including multi-file imports.
     const previous = rows.map(({ meta }) => index.get(meta.name))
-    const scan = replace || guarded ? index.getAll() : null
+    const scan =
+      replace || guarded || rows.some((r) => r.meta.references?.length) ? index.getAll() : null
     const head = recipes.get(['revision'])
     head.onsuccess = () => {
+      // Check the dependency graph under the same writer lock as the update.
+      if (scan && rows.some((r) => r.meta.references?.length)) {
+        const graph = new Map(scan.result.map((row) => [row.name, row.references]))
+        for (const { meta } of rows) graph.set(meta.name, meta.references)
+        for (const { meta } of rows) {
+          const pending = [...(meta.references ?? [])],
+            seen = new Set()
+          while (pending.length) {
+            const id = pending.pop()
+            if (id === meta.name) return abort(Error('Prefab cycle via ' + id))
+            if (!seen.has(id)) pending.push(...(graph.get(id) ?? []))
+            seen.add(id)
+          }
+        }
+      }
       let rev = head.result ?? 0
       for (const [i, { meta, preview, payload }] of rows.entries()) {
         const old = previous[i].result
@@ -133,6 +150,13 @@ function describe(name, model) {
 }
 export function savedProject(state, name, preview) {
   check(state.recipe.length, 'Nothing to save')
+  const links = new Map([...(state.links ?? [])].filter(([, link]) => link.project === project))
+  const data = state.links?.size ? snapshot(state, links).slice(1) : state.recipe
+  const refs = new Set()
+  for (const row of data) {
+    const source = row[0] === 'instance' ? row[1] : row[0] === 'scatter' ? row[3]?.source : null
+    if (source?.startsWith('@')) refs.add(source.slice(1))
+  }
   const parts = state.active
     ? [...state.scenes.values()].reduce((sum, def) => sum + describe('', def).parts, 0)
     : state.items.length
@@ -140,7 +164,8 @@ export function savedProject(state, name, preview) {
     ...describe(name, state),
     parts,
     scene: state.active ?? null,
-    data: state.recipe,
+    data,
+    ...(refs.size && { references: [...refs] }),
     preview,
   }
 }
@@ -256,6 +281,7 @@ export async function assets(state, search = '', kind, previews = false, offset 
   // The pinned source is represented by its library record. Full internal
   // scene IDs remain available through tree when editing an instance.
   const sources = new Set(all.filter((r) => r.hash).map((r) => 'lib_' + r.hash.slice(0, 20)))
+  for (const link of state.links?.values() ?? []) for (const id of link.scenes) sources.add(id)
   const visible = current.filter((r) => !sources.has(r.name))
   if (previews) return { current: visible, saved: matches, project }
   return {

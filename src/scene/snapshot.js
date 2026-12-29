@@ -102,7 +102,12 @@ export function snapshot(state, links) {
           ])
     }
     // Declare targets before bindings. Keep local actions in their original order.
-    for (const n of model.nodes?.values() ?? []) {
+    const owners = [...(model.nodes?.values() ?? [])]
+    if (model.modules) owners.push(model.modules)
+    for (const n of owners) {
+      for (const b of n.behaviors ?? [])
+        if (b.js && !links?.has(b.link))
+          rows.push(['add', n.id, 'script', { name: b.name, js: b.js, params: b.params }])
       const bound = n.behaviors?.filter((b) => links?.has(b.link)) ?? []
       const emit = (b) => rows.push(['add', n.id, b.name, b.options])
       for (const b of bound) if (!b.signals.length) emit(b)

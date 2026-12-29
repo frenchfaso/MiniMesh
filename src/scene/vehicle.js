@@ -1,3 +1,4 @@
+import { standard } from '../runtime/standard.js'
 import { Vector3 } from 'three'
 
 const approach = (value, target, step) =>
@@ -16,38 +17,36 @@ export class Vehicle {
     this.controls = config.drive ? 'car' : 'fly'
     this.speed = (config.drive ?? config.flight).speed
   }
-  step(dt, state, pad, heading, forward, out) {
+  step(dt, state, pad, heading, forward, out, intent) {
     const { drive, flight } = this.config
-    const {
-      move: [x, z],
-      pressed,
-    } = state
+    if (!intent) {
+      intent = {}
+      const triggers = [6, 7].map(
+        (i) => pad?.buttons[i]?.value ?? Number(!!pad?.buttons[i]?.pressed),
+      )
+      standard[this.controls]({ input: { ...state, triggers }, controls: intent }).update(dt)
+    }
+    const [x, z] = state.move
     this.time += dt
     if (flight) {
-      const rise = Number(pressed.has('next')) - Number(pressed.has('prev'))
+      const rise = intent.lift
       const angle = Math.atan2(-forward.x, -forward.z)
       this.wish.copy(forward).multiplyScalar(-z)
       this.wish.x += Math.cos(angle) * x
       this.wish.z -= Math.sin(angle) * x
       this.wish.y += rise
-      this.wish
-        .clampLength(0, 1)
-        .multiplyScalar(flight.speed * (pressed.has('fast') || pressed.has('a') ? flight.boost : 1))
+      this.wish.clampLength(0, 1).multiplyScalar(flight.speed * (intent.boost ? flight.boost : 1))
       this.momentum.lerp(this.wish, 1 - Math.exp(-flight.response * dt))
       this.velocity = this.momentum.length()
       out.copy(this.momentum).multiplyScalar(dt)
       return angle + Math.PI
     }
-    const trigger = (i) => pad?.buttons[i]?.value ?? Number(!!pad?.buttons[i]?.pressed)
-    const gas = Math.max(trigger(7), -z),
-      brake = Math.max(trigger(6), z)
-    const throttle = gas - brake
-    const stop = pressed.has('a') || pressed.has('b') || pressed.has('dodge')
+    const { throttle, brake: stop, steer } = intent
     const reverse = this.velocity * throttle < 0
     const target = stop || reverse ? 0 : throttle * (throttle > 0 ? drive.speed : drive.reverse)
     const rate = stop || reverse ? drive.brake : throttle ? drive.accel : drive.coast
     this.velocity = approach(this.velocity, target, rate * dt)
-    heading -= x * dt * drive.steer * Math.max(-1, Math.min(1, this.velocity / 3))
+    heading -= steer * dt * drive.steer * Math.max(-1, Math.min(1, this.velocity / 3))
     out.set(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(this.velocity * dt)
     return heading
   }

@@ -790,3 +790,25 @@ test('behavior discovery reaches saved logic through the same five WebMCP tools'
   for (const [, name, body] of examples) await api[name].execute(JSON.parse(body))
   assert.deepEqual(await api.mm_query.execute({ op: 'nodes', id: '@Lift' }), ['nodes', '@Lift'])
 })
+
+test('scripts are discoverable, source reads are opt-in and examples use existing tools', async () => {
+  const { mm_query: q, mm_help: h } = tools((row) => row)
+  assert.match(JSON.stringify(await h.execute({ search: 'custom JavaScript' })), /scripts/)
+  assert.deepEqual(await q.execute({ op: 'scripts', inline: true }), ['scripts', undefined, true])
+  assert.deepEqual(await q.execute({ op: 'nodes', id: 'fly', inline: true }), [
+    'nodes',
+    'fly',
+    true,
+  ])
+  const guide = await h.execute({ topic: 'scripts' })
+  const rows = [...guide.matchAll(/^(mm_\w+)\((.+)\)$/gm)].map(([, name, json]) => [
+    name,
+    JSON.parse(json),
+  ])
+  assert.equal(rows.length, 5)
+  for (const [name, input] of rows) await tools((row) => row)[name].execute(input)
+  const recipe = [['add', 'p', 'script', { js: 'export default ()=>({})' }]]
+  const { mm_query } = tools(() => recipe)
+  assert.equal((await mm_query.execute({ op: 'recipe' })).tuples, 1)
+  assert.deepEqual(await mm_query.execute({ op: 'recipe', inline: true }), recipe)
+})

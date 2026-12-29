@@ -1,6 +1,6 @@
 import { terrainMaps } from '../terrain/schema.js'
 import { Group, Vector3 } from 'three'
-import { check, xyz, rad } from '../animation/schema.js'
+import { check, xyz, rad, round } from '../animation/schema.js'
 import { cameras, motors, controllerType } from './nodes.js'
 
 // Three.js owns the hierarchy. Paths and components are just indices into it.
@@ -12,6 +12,11 @@ export function instantiate(state, mount) {
     zones = [],
     links = []
   const dynamic = new Set()
+  const scripts = []
+  function collect(owner, path, object) {
+    for (const { name, js, params } of owner?.behaviors ?? [])
+      if (js) scripts.push({ name, path, object, js, params })
+  }
   function place(object, node) {
     const patch = node.override
     object.position.fromArray(node.rest ?? patch?.p ?? node.p)
@@ -28,6 +33,7 @@ export function instantiate(state, mount) {
     const prefix = parentPath ? parentPath + '/' : ''
     check(depth <= 32, 'Scene nesting exceeds 32 levels')
     const def = state.scenes.get(name)
+    collect(def.modules, prefix + '$scene', parent)
     const local = new Map()
     const animation = mount(def, parent, parentPath)
     if (animation) actors.push({ object: parent, animation, source: name })
@@ -42,6 +48,7 @@ export function instantiate(state, mount) {
       local.set(n.id, object)
       const entry = { ...n, path, object, owner: n.parent ? prefix + n.parent : parentPath }
       nodes.set(path, entry)
+      collect(n, path, object)
       for (const type of Object.keys(n.components)) {
         if (type === 'terrain') {
           check(!land, 'One terrain per active level')
@@ -60,6 +67,7 @@ export function instantiate(state, mount) {
   }
   build(state.active, root, null, 0)
   root.updateMatrixWorld(true)
+  for (const script of scripts) dynamic.add(script.object)
   const motor = motors.find((k) => roles.has(k)),
     camera = cameras.find((k) => roles.has(k))
   const body = roles.get(motor),
@@ -170,7 +178,16 @@ export function instantiate(state, mount) {
       if (id && !inside(n.object, nodes.get(id).object)) continue
       rows.push([path, n.owner, n.source, ...Object.keys(n.components)])
     }
-    return { scene: state.active, scenes: [...state.scenes.keys()], nodes: rows }
+    return {
+      scene: state.active,
+      scenes: [...state.scenes.keys()],
+      nodes: rows,
+      ...(scripts.length && {
+        scripts: scripts
+          .filter((s) => !id || inside(s.object, nodes.get(id).object))
+          .map((s) => [s.path, s.name]),
+      }),
+    }
   }
   function components(id) {
     const n = nodes.get(id)
@@ -183,6 +200,13 @@ export function instantiate(state, mount) {
     }
     return structuredClone({
       p: xyz(n.object.position),
+      ...(scripts.length && {
+        rotation: n.object.rotation
+          .toArray()
+          .slice(0, 3)
+          .map((v) => round(v)),
+        scale: xyz(n.object.scale),
+      }),
       ...(n.override && { override: n.override }),
       visible: n.object.visible,
       ...parts,
@@ -195,6 +219,8 @@ export function instantiate(state, mount) {
   return {
     root,
     dynamic,
+    nodes,
+    scripts,
     land,
     anchors,
     solids,

@@ -112,7 +112,8 @@ for (const [topic, rows] of Object.entries({
   diagnostics: ['diagnostics clip feet? floor? threshold? samples?'],
   playback: ['playback'],
   controller: ['gamepads'],
-  nodes: ['nodes id?'],
+  nodes: ['nodes id? inline?'],
+  scripts: ['scripts id? inline?'],
   terrain: ['terrain id?', 'ground points', 'ray from to', 'route from to'],
   projects: ['projects'],
   library: ['assets id? kind? offset? since?'],
@@ -169,6 +170,7 @@ const { base, controllers } = catalog()
 const components = new Set([...base, ...controllers])
 // These are settings or formats, never standalone tuples.
 function relatedHelp(op) {
+  if (op === 'js' || op === 'script') return 'mm_help {"topic":"scripts"}'
   if (op === 'behavior' || op === 'behaviour') return 'mm_help {"topic":"behaviors"}'
   if (formats.includes(op)) return 'mm_export {"format":"' + op + '"} (export)'
   if (components.has(op)) return 'mm_query {"op":"nodes","id":"' + op + '"} (nodes)'

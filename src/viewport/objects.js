@@ -1,3 +1,4 @@
+import { isLevel } from '../scene/nodes.js'
 import { uvWarnings } from '../surface/check.js'
 import { cellPath, channelPath, imagePaths, rectangles } from '../surface/sheets.js'
 import { resolveMaterial } from '../surface/recipe.js'
@@ -112,6 +113,7 @@ export function geometryWarnings() {
   return warnings
 }
 export function graphQuery(op, id) {
+  if (op === 'scripts') return graph?.scripts ?? []
   if (!graph && op === 'tree' && !id) return { scenes: [], nodes: [] }
   if (!graph) throw Error('Name a scene first')
   return graph[op](id)
@@ -357,6 +359,8 @@ function swapLeaf(state, previous, triangles) {
     prior.animation ||
     prior.asset ||
     prior.external ||
+    old.modules ||
+    def.modules ||
     old.nodes.size ||
     def.nodes.size ||
     def.asset ||
@@ -434,7 +438,7 @@ function assemble(state, ready, previousState, preview) {
   let next,
     triangles = 0
   const sources = new Map()
-  const composed = !!state.nodes?.size
+  const composed = isLevel(state)
   const instances = []
   // Definitions are immutable. Reuse unchanged static sources and baked LOD
   // buffers, cloning only the placement objects into the staged graph.
@@ -507,7 +511,7 @@ function assemble(state, ready, previousState, preview) {
       if (next.land) {
         for (const rule of next.land.entry.scatter?.values() ?? []) {
           const def = state.scenes.get(rule.source)
-          if ((!def?.items.length && !def?.source) || def.nodes.size || def.motion.length)
+          if ((!def?.items.length && !def?.source) || isLevel(def) || def.motion.length)
             throw Error('Scatter needs a static model scene: ' + rule.source)
           const source = compiled(def)
           if (

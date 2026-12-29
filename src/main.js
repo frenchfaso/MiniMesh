@@ -1,3 +1,5 @@
+import { prepareSandbox } from './runtime/host.js'
+import { authored, inspectScripts } from './runtime/permissions.js'
 import {
   assets as listAssets,
   readAsset,
@@ -69,7 +71,7 @@ import {
   graphQuery,
   exportAsset,
 } from './viewport/objects.js'
-import { catalog } from './scene/nodes.js'
+import { catalog, isLevel } from './scene/nodes.js'
 import { editProject } from './scene/project.js'
 import { inspect } from './model/model.js'
 
@@ -105,7 +107,7 @@ async function syncLinks() {
 const history = createHistory(rebuild)
 
 async function exportModel(binaryFormat, settings, file = false) {
-  if (history.state.nodes?.size)
+  if (isLevel(history.state))
     throw Error(
       'Use minimesh or recipe for a level. For GLB/glTF query tree and switch to the model with scene. See help export',
     )
@@ -157,6 +159,7 @@ function command(msg, assets) {
   const { state } = history
   if (msg === 'projects') return projects()
   if (msg === 'assets') return listAssets(state)
+  if (msg === 'scripts') return inspectScripts(graphQuery('scripts'))
   if (msg === 'nodes') return catalog()
   if (msg === 'tree') return { ...graphQuery(msg), ...linkInfo(state) }
   if (msg === 'playback') return playback.info()
@@ -189,7 +192,7 @@ function command(msg, assets) {
       ...(linkError && state.links?.size && { linkError }),
       webmcp: webmcp?.api ?? null,
       ...(playback.animation && { clips: playback.animation.clips.size }),
-      ...((playback.animation || state.nodes?.size) && { playback: playback.info() }),
+      ...((playback.animation || isLevel(state)) && { playback: playback.info() }),
     }
   if (msg === 'recipe') return compactRecipe(state.recipe)
   if (msg === 'glb' || msg === 'gltf') return exportModel(msg === 'glb')
@@ -253,10 +256,11 @@ function command(msg, assets) {
   }
   if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2], args[3])
   if (['terrain', 'ground', 'route', 'ray'].includes(op)) return terrainQuery(op, ...args)
+  if (op === 'scripts') return inspectScripts(graphQuery('scripts'), args[1], args[0])
   if (op === 'nodes')
     return typeof args[0] === 'string' && args[0].startsWith('@')
-      ? inspectBehavior(args[0])
-      : catalog(args[0])
+      ? inspectBehavior(args[0], args[1])
+      : catalog(args[0], args[1])
   if (op === 'tree') return { ...graphQuery(op, args[0]), ...linkInfo(state) }
   if (op === 'components') return graphQuery(op, args[0])
   if (op === 'help')
@@ -309,7 +313,10 @@ function command(msg, assets) {
     if (behavior !== undefined)
       return savedBehavior(name, behavior)
         .then((entry) => storeAssets([entry], replace, false, ifRev))
-        .then(([row]) => row)
+        .then(([row]) => {
+          if (behavior.js) authored(behavior.js)
+          return row
+        })
     const entry =
       material !== undefined
         ? { name, kind: 'material', data: materialData(state, material) }
@@ -416,6 +423,7 @@ function painted() {
   })
 }
 async function boot() {
+  prepareSandbox()
   await setup()
   setupImport()
   let queued = null

@@ -33,6 +33,24 @@ export function staticBatches(graph, instances) {
       else if (obj) candidate(obj)
     }
   }
+  // Logical visibility stays true when a batch draws the mesh. Release only
+  // branches actually moved by a scene script, including across LOD regrouping.
+  const batched = new Set(),
+    moving = new Set()
+  function release(objects) {
+    const before = moving.size
+    for (const o of objects)
+      if (o !== root && !moving.has(o) && batched.size)
+        o.traverse((child) => {
+          if (batched.has(child)) moving.add(child)
+        })
+    if (moving.size !== before) regroup()
+  }
+  function restore() {
+    if (!moving.size) return
+    moving.clear()
+    regroup()
+  }
   let groups = [],
     count = 0
   function dispose() {
@@ -41,6 +59,7 @@ export function staticBatches(graph, instances) {
       batch.dispose()
       for (const { mesh } of members) mesh.visible = true
     }
+    batched.clear()
     groups = []
     count = 0
   }
@@ -48,6 +67,7 @@ export function staticBatches(graph, instances) {
     dispose()
     const buckets = new Map()
     for (const leaf of leaves) {
+      if (moving.has(leaf.mesh)) continue
       const { geometry, material } = leaf.mesh
       if (material.transparent || material.transmission) continue
       const key = leaf.cell + '/' + geometry.id + '/' + material.id
@@ -61,6 +81,7 @@ export function staticBatches(graph, instances) {
       groups.push({ batch, members })
       members.forEach(({ mesh, matrix }, i) => {
         batch.setMatrixAt(i, matrix)
+        batched.add(mesh)
         mesh.visible = false
       })
       batch.computeBoundingSphere()
@@ -71,6 +92,9 @@ export function staticBatches(graph, instances) {
   regroup()
   return {
     regroup,
+    release,
+    restore,
+    hidden: (mesh) => batched.has(mesh),
     dispose,
     stats: () => (count ? { instancing: { surfaces: count, batches: groups.length } } : {}),
   }

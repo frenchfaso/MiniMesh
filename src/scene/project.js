@@ -23,7 +23,12 @@ const ops = new Set([
   'on',
   'remove',
 ])
-function editGraph(nodes, scenes, [op, id, a, b, c]) {
+function editGraph(nodes, scenes, [op, id, a, b, c], model) {
+  if (id === '$scene' && (op === 'add' || op === 'remove')) {
+    const owner = (model.modules ??= { id, components: {}, signals: [] })
+    if (op === 'remove') return removeBehavior(owner, a)
+    return addComponent(owner, a, b, nodes)
+  }
   const get = (key) => {
     check(nodes.has(key), 'Unknown node ' + key)
     return nodes.get(key)
@@ -154,7 +159,7 @@ export function editProject(state, edits, indices) {
         model = empty()
       }
       last = result.last
-      save({ ...result, nodes: model.nodes, asset: model.asset })
+      save({ ...result, nodes: model.nodes, modules: model.modules, asset: model.asset })
       i = j
       continue
     }
@@ -164,6 +169,7 @@ export function editProject(state, edits, indices) {
         check(
           active &&
             !model.nodes.size &&
+            !model.modules?.behaviors?.length &&
             !model.items.length &&
             !model.motion?.length &&
             !model.asset,
@@ -201,7 +207,11 @@ export function editProject(state, edits, indices) {
       } else {
         check(active, 'Name the scene first')
         if (model.nodes === state.scenes?.get(active)?.nodes)
-          save({ ...model, nodes: structuredClone(model.nodes) })
+          save({
+            ...model,
+            nodes: structuredClone(model.nodes),
+            modules: structuredClone(model.modules),
+          })
         if (model.asset && (op === 'node' || op === 'instance'))
           throw Error('Use asset on a model scene. Start a new scene for instances')
         if (op === 'instance') check(row.length <= 5, 'Only @assets take link options')
@@ -209,10 +219,11 @@ export function editProject(state, edits, indices) {
         // standalone recipes independent of library revisions and bindings.
         if (
           row[2] instanceof Behavior ||
-          ((op === 'remove' || op === 'add') && model.nodes.get(id)?.behaviors?.length)
+          ((op === 'remove' || op === 'add') &&
+            (id === '$scene' ? model.modules : model.nodes.get(id))?.behaviors?.length)
         )
           flatten = true
-        editGraph(model.nodes, scenes, row)
+        editGraph(model.nodes, scenes, row, model)
         if (op === 'instance') {
           const seen = new Set()
           function visit(name) {

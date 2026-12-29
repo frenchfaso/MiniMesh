@@ -56,6 +56,7 @@ export function createPlayback(stage, views, invalidate) {
     const active = controller?.info()
     if (active) return { clip: active.clip, time: active.time, playing: true, controller: active }
     return {
+      ...(controller?.error && { scriptError: controller.error }),
       clip: clip?.name ?? null,
       time: round(time),
       playing: !!speed,

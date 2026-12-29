@@ -1,3 +1,4 @@
+import { readPolicy } from '../runtime/standard.js'
 import { terrainOptions, range, collider } from '../terrain/schema.js'
 import { slots } from '../animation/controller.js'
 import { check, identifier, record, finite } from '../animation/schema.js'
@@ -150,17 +151,22 @@ export function controllerType(motor, camera) {
   return { name: pair[0], parts: Object.keys(pair[1][1]) }
 }
 
-export function catalog(id) {
+export function isLevel(model) {
+  return !!(model.nodes?.size || model.modules?.behaviors?.length)
+}
+
+export function catalog(id, inline) {
   if (id === undefined)
     return {
       base: Object.keys(base),
       controllers: Object.keys(presets),
-      help: 'Query nodes by type or @behavior. List saved behaviors via assets kind behavior. See help behaviors.',
+      help: 'Query nodes by type or @behavior. List saved behaviors via assets kind behavior. See help behaviors or scripts. Use inline:true for JS.',
     }
   if (isPreset(id))
     return {
       use: ['add', 'player', id],
       description: presets[id][0],
+      ...(inline && { js: readPolicy(id) }),
       defaults: configure(id),
       extend: ['save', 'Custom', { behavior: { base: id } }],
     }

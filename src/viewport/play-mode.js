@@ -1,3 +1,6 @@
+import { authorize } from '../runtime/permissions.js'
+import { runScripts } from '../runtime/host.js'
+import { standard } from '../runtime/standard.js'
 import { CharacterMotor } from '../animation/motor.js'
 import { Box3, Group, Vector3, Spherical } from 'three'
 import { configure } from '../scene/nodes.js'
@@ -51,6 +54,8 @@ export function createPlayMode({
   animation,
   onExit,
 }) {
+  let modules, scriptError, policy
+  const context = { input: {}, controls: {} }
   let world = sceneRoot,
     runtime,
     config,
@@ -95,6 +100,12 @@ export function createPlayMode({
     }
   }
   function info() {
+    if (player && !runtime?.body && modules)
+      return {
+        controls: 'scripts',
+        time: round(player.time),
+        scripts: modules.info(),
+      }
     return player
       ? {
           clip: previewClip?.name ?? player.current,
@@ -102,6 +113,7 @@ export function createPlayMode({
           mapping: { ...player.map },
           speed: round(player.speed),
           controls: player.controls,
+          ...(modules && { scripts: modules.info() }),
           ...(runtime && { player: runtime.body.path }),
           velocity: round(player.velocity),
           ...(player.focus && { focus: true }),
@@ -132,6 +144,8 @@ export function createPlayMode({
   function exit() {
     if (!player) return
     player = null
+    modules?.dispose()
+    modules = policy = null
     const leavingGym = !!stage || !!gym?.station
     runtime?.reset()
     stage?.dispose()
@@ -139,7 +153,7 @@ export function createPlayMode({
     held.clear()
     taps.clear()
     world.position.copy(rest)
-    world.rotation.set(0, 0, 0)
+    world.quaternion.copy(saved.rotation)
     world.updateMatrixWorld(true)
     target.copy(saved.target)
     camera.copy(saved.camera)
@@ -158,12 +172,66 @@ export function createPlayMode({
     onExit(leavingGym)
     watch()
   }
+  function scriptFailure(message) {
+    exit()
+    scriptError = message
+    label.textContent = message
+    label.hidden = false
+    invalidate()
+  }
+  function launch(next, actor, project, pose, bounds) {
+    saved = {
+      layout: status().view,
+      camera: camera.clone(),
+      target: target.clone(),
+      pose,
+      visible: actor.visible,
+      rotation: actor.quaternion.clone(),
+      bounds,
+    }
+    scriptError = undefined
+    layout('perspective')
+    player = next
+    runtime = project
+    world = actor
+    rest.copy(world.position)
+    stamp = performance.now()
+    toggle.setAttribute('aria-pressed', 'true')
+    toggle.setAttribute('aria-label', 'Stop Play Mode')
+    toggle.title = 'Stop (Esc)'
+    document.body?.classList.add('in-play')
+    label.hidden = false
+    if (runtime?.scripts?.length) {
+      try {
+        modules = runScripts(runtime, camera, scriptFailure)
+      } catch (error) {
+        exit()
+        throw error
+      }
+    }
+  }
   function start(options = true) {
     if (options === false) {
       exit()
       return
     }
     let project = graph()
+    if (options !== true && !record(options)) throw Error('Expected controller options or boolean')
+    const { allow, player: usePlayer = true, ...settings } = options
+    if (typeof usePlayer !== 'boolean' || (!usePlayer && !project?.scripts?.length))
+      throw Error('player:false requires a script')
+    authorize(project?.scripts ?? [], allow)
+    if (project?.scripts?.length && (!usePlayer || (!project.body && !project.ground))) {
+      if (Object.keys(settings).length)
+        throw Error('Use controller without player options for scripts')
+      if (player) exit()
+      config = {}
+      vehicle = false
+      launch({ time: 0 }, sceneRoot, { ...project, body: null })
+      label.textContent = 'Play · Esc exit'
+      invalidate()
+      return
+    }
     if (project?.ground && !project.body) project = visitor(project)
     if (project && !project.body)
       throw Error('Add a controller preset to an instance. See help nodes')
@@ -190,12 +258,11 @@ export function createPlayMode({
     }
     if (bounds.isEmpty()) throw Error('Play Mode requires a visible model')
     const size = bounds.getSize(new Vector3())
-    if (options !== true && !record(options)) throw Error('Expected controller options or boolean')
     const {
       gym: course = project ? (project.course?.components.gym.station ?? !!project.course) : true,
       controls = project?.controls ?? 'thirdPerson',
       ...bindings
-    } = options
+    } = settings
     if (
       typeof course !== 'boolean' &&
       !(typeof course === 'string' && Object.hasOwn(stations, course))
@@ -219,23 +286,14 @@ export function createPlayMode({
         ? new Vehicle(parts)
         : new Controller(a, { ...parts.animator, ...bindings }, Math.max(0.01, size.y), controls)
     if (player) exit()
-    saved = {
-      layout: status().view,
-      camera: camera.clone(),
-      target: target.clone(),
-      pose: course ? null : pose,
-      visible: actor.visible,
-      bounds,
-    }
-    layout('perspective')
-    runtime = project
+    launch(next, actor, project, course ? null : pose, bounds)
     config = parts
     vehicle = driving
     lens = parts.eyes ?? parts.orbit
-    world = actor
-    rest.copy(world.position)
+    context.controls = {}
+    context.camera = camera
+    policy = standard[controls](context)
     world.getWorldPosition(base)
-    player = next
     a?.reset()
     bounds.getCenter(center)
     height = Math.max(0.01, size.y)
@@ -252,12 +310,6 @@ export function createPlayMode({
       stage.group.getWorldPosition(origin).sub(center)
       origin.y += height / 2
     } else if (course && world.parent?.isScene) stage = createGymView(world.parent, center, height)
-    stamp = performance.now()
-    toggle.setAttribute('aria-pressed', 'true')
-    toggle.setAttribute('aria-label', 'Stop Play Mode')
-    toggle.title = 'Stop (Esc)'
-    document.body?.classList.add('in-play')
-    label.hidden = false
     spawnPlayer()
   }
   function spawnPlayer() {
@@ -334,8 +386,10 @@ export function createPlayMode({
     })
   }
   function refresh() {
+    if (scriptError) label.hidden = true
+    scriptError = undefined
     toggle.hidden = graph()
-      ? !graph().body && !graph().ground
+      ? !graph().body && !graph().ground && !graph().scripts?.length
       : animation()?.external || !animation()?.clips.size || !animation().rig.meshes.size
     if (toggle.hidden) previousStart = false
     watch()
@@ -353,15 +407,6 @@ export function createPlayMode({
       .add(rest)
       .add(offset)
     world.updateMatrixWorld(true)
-  }
-  // Recompute from the live orbit even while holding forward. Focus keeps
-  // the character facing away from the camera during side and back steps.
-  function moveAngle([x, z]) {
-    if (!x && !z) return heading
-    const bearing = cameraAngle()
-    const angle = bearing + Math.atan2(x, z)
-    heading = player.focus || config.eyes ? bearing + Math.PI : angle
-    return angle
   }
   function traverse(dt, state, distance, angle) {
     const { pressed, move } = state
@@ -455,7 +500,22 @@ export function createPlayMode({
     readStart(pad)
     if (!player) return false
     if (help.open || !document.hasFocus()) return true
-    const state = input(pad, new Set([...held, ...taps]), config.input, vehicle)
+    const codes = new Set([...held, ...taps])
+    const state = input(pad, codes, config.input, vehicle)
+    state.pressed.delete(undefined)
+    state.keys = codes
+    state.triggers = [6, 7].map((i) => pad?.buttons[i]?.value ?? Number(!!pad?.buttons[i]?.pressed))
+    const overrides = modules?.tick(dt, state)
+    if (modules && !runtime.body) {
+      taps.clear()
+      player.time += dt
+      invalidate()
+      return true
+    }
+    if (overrides?.move) state.move = overrides.move
+    if (overrides?.orbit) state.orbit = overrides.orbit
+    if (overrides?.jump === true) state.pressed.add(jumpSlot)
+    if (overrides?.jump === false) state.pressed.delete(jumpSlot)
     // Restart at the new spawn before motion, signals and velocity are sampled.
     // Carry across temporary slot overrides, not a previous jump or foot lock.
     const change = state.pressed.has('station')
@@ -492,7 +552,7 @@ export function createPlayMode({
     previewClip = null
     // Consume grab and climb presses without restarting a one-shot clip.
     const reserved = gym && gym.state !== 'ground' ? traversalButtons : undefined
-    const distance = vehicle ? 0 : player.tick(dt, state, reserved)
+    const distance = vehicle ? 0 : player.tick(dt, state, reserved) * (overrides?.speed ?? 1)
     const [rx, ry] = state.orbit
     if (rx || ry) {
       orbit.setFromVector3(eye.copy(camera.position).sub(target))
@@ -505,6 +565,9 @@ export function createPlayMode({
       camera.position.setFromSpherical(orbit).add(target)
       camera.lookAt(target)
     }
+    Object.assign(context.input, state)
+    policy.update(dt)
+    const intent = { ...context.controls, ...overrides }
     if (vehicle) {
       yaw = player.step(
         dt,
@@ -513,6 +576,7 @@ export function createPlayMode({
         yaw,
         eye.copy(target).sub(camera.position).normalize(),
         delta,
+        intent,
       )
       if (gym && config.drive) {
         gym.tick(dt, delta.x / height, delta.z / height, false, false)
@@ -524,7 +588,7 @@ export function createPlayMode({
       } else offset.add(delta)
       camera.position.add(delta)
       target.add(delta)
-      if (config.drive && !rx && Math.abs(player.velocity) > 0.05) {
+      if (config.drive && intent.chase && Math.abs(player.velocity) > 0.05) {
         orbit.setFromVector3(eye.copy(camera.position).sub(target))
         const arc = yaw + Math.PI - orbit.theta
         orbit.theta += Math.atan2(Math.sin(arc), Math.cos(arc)) * (1 - Math.exp(-5 * dt))
@@ -532,11 +596,13 @@ export function createPlayMode({
         camera.lookAt(target)
       }
     } else if (distance || gym) {
-      const angle = moveAngle(state.move)
+      const moving = state.move[0] || state.move[1]
+      const angle = moving ? intent.direction : heading
+      if (moving) heading = intent.heading
       const turn = heading - yaw
       // Plant through sharp reversals instead of skating backward mid-turn.
       let travel =
-        !player.focus && !config.eyes && (!gym || gym.state === 'ground')
+        intent.plant && (!gym || gym.state === 'ground')
           ? distance * Math.max(0.08, (1 + Math.cos(turn)) / 2)
           : distance
       if (gym) travel = traverse(dt, state, travel, angle)
@@ -628,7 +694,7 @@ export function createPlayMode({
       if ((e.code === 'Enter' && !e.target.closest('button')) || (player && e.code === 'Escape')) {
         e.preventDefault()
         if (!e.repeat) toggleMode()
-      } else if (player && Object.hasOwn(keys, e.code)) {
+      } else if (player && (modules || Object.hasOwn(keys, e.code))) {
         e.preventDefault()
         held.add(e.code)
         if (!e.repeat) taps.add(e.code)
@@ -647,6 +713,9 @@ export function createPlayMode({
     refresh,
     tick,
     info,
+    get error() {
+      return scriptError
+    },
     get active() {
       return !!player
     },

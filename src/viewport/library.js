@@ -1,3 +1,4 @@
+import { isLevel } from '../scene/nodes.js'
 import { orbitPreview, thumbnail } from './views.js'
 import { assetPreview } from './asset-preview.js'
 import { assetFilter, assets, localAssets } from '../assets/library.js'
@@ -46,7 +47,7 @@ export function setupLibrary(history) {
         draftLabel !== false &&
         owners.get(state) === project && {
           name: state.active || name || state.items[0]?.id || 'Untitled',
-          kind: state.nodes?.size ? 'scene' : 'model',
+          kind: isLevel(state) ? 'scene' : 'model',
           author: draftLabel,
         },
     )
@@ -82,7 +83,7 @@ export function setupLibrary(history) {
         owners.set(state, op === 'clear' || !before.recipe.length ? project : owners.get(before))
       if (op === 'clear') name = null
       if (external && before === saved) saved = state
-      dirty = state !== saved && !!(state.items.length || state.nodes?.size || state.source)
+      dirty = state !== saved && !!(state.items.length || isLevel(state) || state.source)
     }
     if (op !== 'import') announce()
     if (['save', 'open', 'import', 'useProject'].includes(op) || !catalog) refresh()
@@ -151,7 +152,7 @@ export function setupLibrary(history) {
     const state = history.state
     if (shownState !== state) {
       shownState = state
-      activePreview = state.items.length || state.nodes?.size || state.source ? thumbnail() : null
+      activePreview = state.items.length || isLevel(state) || state.source ? thumbnail() : null
     }
     const current = localAssets(state, catalog?.saved ?? [])
     if (!state.active && activePreview)

@@ -437,3 +437,74 @@ test('new shared components cannot clobber local settings on refresh', async () 
   await assert.rejects(updatedLinks(s), /conflicts with local collider/)
   assert.deepEqual(s.nodes.get('zone').components.collider.box, [2, 2, 2])
 })
+
+test('JS behaviors survive scene switches, live updates, pins, history and portable snapshots', async () => {
+  await useProject('Script-prefabs')
+  const js = 'export default ({object})=>({update(){object.rotation.x++}})'
+  const rev = await saveBehavior('Spin', { js, params: { rate: 1 } })
+  await saveBehavior('Fast', { base: '@Spin', params: { rate: 4 } })
+  assert.equal((await inspectBehavior('@Fast')).js, true)
+  assert.equal((await inspectBehavior('@Fast', true)).js, js)
+  const scene = await edit([
+    ['scene', 'Part'],
+    ['add', '$scene', '@Spin'],
+    ...box,
+    ['scene', 'World'],
+    ['instance', 'Part', 'a'],
+    ['instance', 'Part', 'b'],
+    ['add', 'a', '@Fast', { rate: 6 }],
+    ['add', 'b', '@Spin', { live: false }],
+    ['add', '$scene', '@Spin', { params: { rate: 2 } }],
+  ])
+  const graph = (s) => instantiate(s, () => null)
+  const rates = (s) => Object.fromEntries(graph(s).scripts.map((r) => [r.path, r.params.rate]))
+  const old = { $scene: 2, a: 6, 'a/$scene': 1, b: 1, 'b/$scene': 1 }
+  assert.deepEqual(rates(scene), old)
+  const without = await edit([['remove', '$scene', '@Spin']], scene)
+  assert.equal(rates(without).$scene, undefined)
+  assert.deepEqual(rates(scene), old)
+  assert.deepEqual(graph(scene).tree('b').scripts, [
+    ['b', '@Spin'],
+    ['b/$scene', '@Spin'],
+  ])
+  await save('ScriptWorld', scene)
+  const archive = importedRecipe(snapshot(scene), 'Offline')
+  await saveBehavior('Spin', { base: '@Spin', params: { rate: 5 } }, rev)
+  for (const s of [await updatedLinks(scene), await reopen('ScriptWorld')]) {
+    assert.deepEqual(rates(s), { ...old, 'a/$scene': 5, 'b/$scene': 5 })
+    assert.equal(s.links.size, 2)
+  }
+  const offline = await edit(archive.data)
+  assert.deepEqual(rates(offline), old)
+  assert.deepEqual(rates(await edit(scene.recipe)), old)
+  assert.equal(offline.links?.size ?? 0, 0)
+})
+
+test('custom controller logic composes with the engine and remains local after component edits', async () => {
+  await useProject('Script-controller')
+  const js = catalog('firstPerson', true).js
+  await saveBehavior('Runner', { base: 'firstPerson', js, params: { multiplier: 1 } })
+  const s = await edit([
+    ['scene', 'Game'],
+    ['node', 'p'],
+    ['add', 'p', '@Runner', { multiplier: 2, fov: 80 }],
+  ])
+  const local = await edit([['add', 'p', 'eyes', { fov: 67 }]], s)
+  assert.equal(local.links?.size ?? 0, 0)
+  for (const draft of [local, await edit(snapshot(local))]) {
+    const g = instantiate(draft, () => null)
+    assert.equal(g.config.eyes.fov, 67)
+    assert.equal(g.scripts[0].js, js)
+    assert.equal(g.scripts[0].params.multiplier, 2)
+  }
+  await assert.rejects(edit([['add', '$scene', '@Runner']], s), /JS-only/)
+  await assert.rejects(edit([['add', 'p', '@Runner', { typo: 2 }]], s))
+  for (const spec of [
+    { js: '' },
+    { params: {} },
+    { js, params: [] },
+    { js: 'x'.repeat(65537) },
+    { js, params: { x: 'a'.repeat(16384) } },
+  ])
+    await assert.rejects(savedBehavior('Bad', spec))
+})

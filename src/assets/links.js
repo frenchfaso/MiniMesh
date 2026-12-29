@@ -26,7 +26,9 @@ export function attachLinks(state, links, compact = false) {
     if (visited.has(name)) return
     visited.add(name)
     if (links.has(name)) for (const id of links.get(name).scenes) visit(id)
-    for (const node of state.scenes.get(name)?.nodes.values() ?? []) {
+    const def = state.scenes.get(name)
+    for (const b of def?.modules?.behaviors ?? []) visited.add(b.link)
+    for (const node of def?.nodes.values() ?? []) {
       if (node.source) visit(node.source)
       for (const binding of node.behaviors ?? []) visited.add(binding.link)
       for (const rule of node.scatter?.values() ?? []) visit(rule.source)
@@ -72,9 +74,9 @@ export async function updatedLinks(state) {
   if (changes.some(([, link]) => link.behavior)) {
     for (const [scene, def] of draft.scenes) {
       const bindings = []
-      for (const node of def.nodes.values())
-        for (const b of node.behaviors ?? [])
-          if (!links.has(b.link)) bindings.push(['add', node.id, b.name, b.options])
+      for (const node of [def.modules, ...def.nodes.values()])
+        for (const b of node?.behaviors ?? [])
+          if (b.link && !links.has(b.link)) bindings.push(['add', node.id, b.name, b.options])
       if (bindings.length) edits.push(['scene', scene], ...bindings)
     }
     if (edits.length) edits.push(['scene', draft.active])

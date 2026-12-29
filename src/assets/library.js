@@ -1,3 +1,4 @@
+import { isLevel } from '../scene/nodes.js'
 import { identifier, check } from '../animation/schema.js'
 import { cellPath } from '../surface/sheets.js'
 import { project, transaction } from './projects.js'
@@ -147,20 +148,20 @@ async function readBehavior(id) {
   check(item.kind === 'behavior', 'Expected behavior for ' + id)
   return item
 }
-export async function inspectBehavior(id) {
-  return behaviorInfo(id, await readBehavior(id))
+export async function inspectBehavior(id, inline) {
+  return behaviorInfo(id, await readBehavior(id), inline)
 }
 export async function savedBehavior(name, spec) {
   const base = spec?.base
   const parent = typeof base === 'string' && base.startsWith('@') ? await readBehavior(base) : null
   const data = defineBehavior(spec, parent?.data)
-  const components = Object.keys(data).filter((key) => key !== 'on')
+  const components = Object.keys(data).filter((key) => key !== 'on' && key !== 'params')
   return { name, kind: 'behavior', components, data }
 }
 function describe(name, model) {
   return {
     name,
-    kind: model.nodes?.size ? 'scene' : 'model',
+    kind: isLevel(model) ? 'scene' : 'model',
     parts: model.source ? 1 : model.items.length + (model.nodes?.size ?? 0),
   }
 }

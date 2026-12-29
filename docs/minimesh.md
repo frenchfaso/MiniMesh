@@ -10,27 +10,27 @@ Open [MiniMesh](https://frenchfaso.github.io/MiniMesh/) in the integrated browse
 | Follow a reference | [Views](#view) · [References](#refs) · [Character](#character) · [Robot](#robot) · [Profiles](#profiles) · [Organic](#organic) · [Hard surface](#hard_surface) |
 | Finish surfaces | [Materials](#materials) · [PBR](#pbr) · [Map generation](#map_generation) · [Textures](#textures) |
 | Animate | [Clips](#animation) · [Rig](#rig) · [Poses](#poses) · [IK](#ik) · [Constraints](#constraints) · [Deformation](#deformation) · [Motion](#motion) · [Retarget](#retarget) · [Playback](#playback) · [Diagnostics](#diagnostics) |
-| Build and play | [Scenes](#scenes) · [Nodes](#nodes) · [Behaviors](#behaviors) · [Terrain](#terrain) · [Terrain maps](#terrain_maps) · [Controller](#controller) |
+| Build and play | [Scenes](#scenes) · [Nodes](#nodes) · [Behaviors](#behaviors) · [Scripts](#scripts) · [Terrain](#terrain) · [Terrain maps](#terrain_maps) · [Controller](#controller) |
 | Coordinate chats | [Multi-agent workflow](#multi_agent) · [Three-chat example](#team_example) |
 | Reuse and deliver | [Projects](#projects) · [Library and files](#library) · [Export](#export) |
 
 ## Start
 
 ```text
-mm_query {"op":"start"} · inspect state
+mm_query {"op":"start"}
 mm_help examples, signatures
 mm_exec model, texture, animate, terrain, prefabs
-mm_view references, shading, clips, Play Mode
+mm_view refs, shading, clips, Play Mode
 mm_export GLB/glTF models, editable projects
 ```
 
-Examples · `mm_help({"topic":"mm_view"})`. Or `{"search":"bend a tail"}`, `{"commands":"mesh bev"}`.
+`mm_help({"topic":"mm_view"})` · `{"search":"bend"}` · `{"commands":"mesh bev"}`.
 
 Topic → mm_exec or mm_view | mm_query
 
 ```text
-multi_agent shared projects across chats · team_example
-workflows by goal
+multi_agent shared projects · team_example
+workflows
 techniques examples robot profiles organic hard_surface subdivision
 commands signatures
 basics | start help batch status list get
@@ -57,6 +57,7 @@ playback mm_view play seek pause stop sheet debug | playback
 scenes scene instance override node add on remove unload | tree components
 nodes add (thirdPerson firstPerson fly car) | nodes
 behaviors save add | assets
+scripts JS save add | scripts
 controller mm_view controller | gamepads
 terrain stamp scatter | terrain ground ray route
 terrain_maps heightmap splatmap
@@ -82,6 +83,7 @@ Read this tab. Named fields, no commands array.
 - First visit · `mm_query({"op":"start"})` returns state + map. Add `"topic":"terrain"` for a focused guide instead.
 - Check an edit · `mm_query({"op":"batch","queries":[{"op":"stats","top":3},{"op":"animation"}]})` returns 1–8 reads in order.
 - Inspect a level · `mm_query({"op":"tree"})` gives node paths and prefab links even when local part count is zero.
+- Review code · `mm_query({"op":"scripts","inline":true})` before allowing unfamiliar modules in Play.
 - Check shared libraries · `mm_query({"op":"projects"})`. For parallel chats see `multi_agent`.
 - Find a saved model · `mm_query({"op":"assets","kind":"model","id":"pine"})`.
 - Poll a job · `mm_query({"op":"status"})` until done or failed.
@@ -192,6 +194,7 @@ For examples pass a tool name as the mm_help topic. Choose per part. The first f
 | Reuse or import | Find @assets, stage files, import, save or open | `library` |
 | Compose levels | Link prefabs, override placements, add triggers | `scenes` |
 | Parallel tabs | Share saved assets and inspect linked revisions | `multi_agent` |
+| Custom gameplay | Write a JavaScript module for a node or scene | `scripts` |
 | Reusable logic | Extend a controller or share a trigger | `behaviors` |
 | Playtest | Walk terrain or test in-place clips in the gym | `controller` |
 
@@ -781,7 +784,7 @@ Related · [projects](#projects) · [scenes](#scenes) · [export](#export)
 - `["add","kart","car",{"drive":{"steer":2},"orbit":{"distance":5}}]` drives with W/S or RT/LT, steers with A/D or left stick. Space/south brakes. Arcade movement uses gym obstacles when present. Both vehicles need visible geometry, no clips.
 - Start via `mm_view({"commands":[["controller"]]})`. Stop with `["controller",false]`. Use `playback` for speed, offset and facing.
 - Tune a component by replacing its options, e.g. `["add","kart","drive",{"accel":10}]`. Omitted fields reset to defaults. A preset replaces controller components on that node. `remove id component` detaches one. Finish the replacement in the same batch.
-- Extend by composing base nodes. For a shoulder camera, use `[["remove","player","orbit"],["node","pivot","player",[0.3,0.2,0]],["add","pivot","orbit",{"fov":60}]]`. Attach trigger nodes and `on` actions for gameplay. Save reusable assemblies as named scenes. Use one input, one motor (motor, flight or drive) and one camera (orbit, or eyes for characters). Character motors also require animator. New component implementations require source code.
+- Extend by composing base nodes. For a shoulder camera, use `[["remove","player","orbit"],["node","pivot","player",[0.3,0.2,0]],["add","pivot","orbit",{"fov":60}]]`. Attach trigger nodes and `on` actions for gameplay. Save reusable assemblies as named scenes. For the native player use one input, one motor (motor, flight or drive) and one camera (orbit, or eyes for characters). Character motors also require animator. Use `scripts` to write custom logic.
 
 **Reuse a hierarchy** · For logic alone see `behaviors`. To package a player node too, in an empty tab, run `[["scene","Scout"],["node","body"],["add","body","firstPerson",{"eyes":{"fov":80}}]]`, then `["save","Scout"]` alone. In a named level without a controller, use `["instance","@Scout","visitor"]`. No geometry is required. To change the shared field of view, run `["add","body","eyes",{"fov":85}]` in the source tab and save Scout with its current ifRev. Linked levels follow the save. Use `live:false` when placing a fixed copy.
 
@@ -801,7 +804,7 @@ mm_exec({"commands":[["scene","Level"],["node","player"],["add","player","@Scout
 mm_query({"op":"components","id":"player"})
 ```
 
-- **Compose** · The definition is a dictionary of base components and their settings. Start from scratch or fork a preset or @behavior with `base`. A fork copies its base once. Merge settings by field, drop a component with null. For example `{"base":"@Scout","eyes":null,"orbit":{"distance":4}}` needs a character with clips. One motor and camera per level. Partial assemblies work when the batch completes the controller.
+- **Compose** · The definition is a dictionary of base components and their settings. Start from scratch or fork a preset or @behavior with `base`. A fork copies its base once. Merge settings by field, drop a component with null. For example `{"base":"@Scout","eyes":null,"orbit":{"distance":4}}` needs a character with clips. One native player per level. JS behaviors can drive any number of other nodes. Partial assemblies work when the batch completes the controller.
 - **Tune** · Options on add override defaults for that node. Use short unique fields like speed or fov, or nested options like `{"motor":{"step":0.2}}`. Reapply the same @name with the complete local overrides to replace them. Use `["remove","player","@Scout"]` to detach a linked assembly. Editing a member directly makes that assembly local. Separate behaviors on one node need distinct components.
 - **Publish** · To change shared defaults, query `nodes` with `id:"@Scout"`, then use its rev, e.g. `["save","Scout",{"ifRev":3,"behavior":{"base":"@Scout","eyes":{"fov":85}}}]`. Linked instances retain overrides. Check `tree` for revisions and `status.linkError` on failed refresh. Pass `live:false` in add options to pin. Recipes and portable projects contain the resolved components.
 
@@ -812,9 +815,38 @@ mm_exec({"commands":[["save","Lift",{"behavior":{"trigger":{"radius":2},"on":[["
 mm_exec({"commands":[["node","door"],["node","zone"],["add","zone","@Lift",{"target":"door"}]]})
 ```
 
-Use enter/exit with trigger or jump/land with motor. Actions are move by XYZ or show with a boolean. $target binds to one local node. $self addresses the owner where allowed. Signals cannot move or hide the player, terrain or gym. Supplying on replaces the list. Use ordinary on for extra local actions. New algorithms require engine components. Behaviors contain data only.
+Use enter/exit with trigger or jump/land with motor. Actions are move by XYZ or show with a boolean. $target binds to one local node. $self addresses the owner where allowed. Signals cannot move or hide the player, terrain or gym. Supplying on replaces the list. Use ordinary on for extra local actions. For new algorithms see `scripts`.
 
-Related · [nodes](#nodes) · [scenes](#scenes) · [projects](#projects)
+Related · [nodes](#nodes) · [scripts](#scripts) · [projects](#projects)
+
+## Scripts
+
+Choose a preset for standard movement, a declarative behavior for component settings or signals, and a JS behavior for new logic. All use the same save/add, projects, revisions and Play. Author once and reuse by name. No build step.
+
+**Try it** · Each save runs alone. Start in an empty tab.
+
+```text
+mm_exec({"commands":[["save","Spin",{"behavior":{"params":{"rate":2},"js":"export default ({object,params}) => ({update(dt){object.rotation.y += dt*params.rate}})"}}]]})
+mm_exec({"commands":[["scene","Prop"],["mesh","bar","box",[0,0,0],[1,0.2,0.3]],["scene","World"],["instance","Prop","fan"],["add","fan","@Spin",{"rate":3}],["frame"]]})
+mm_view({"commands":[["controller"]]})
+mm_query({"op":"batch","queries":[{"op":"playback"},{"op":"components","id":"fan"}]})
+mm_view({"commands":[["controller",false]]})
+```
+
+**Scope** · Attach to a local node or use `["add","$scene","@Rules"]` for a JS-only module on the current scene root. Each placement runs its own factory. For a prefab use object.getObjectByName("door") to find a local child. Use `remove` with the same owner and @name. Pass `params` to override settings, or supply declared names directly. Save a variant with `base:"@Spin"` and changed params or js. Source and defaults copy once. Instances follow saves except with live:false. Play uses one version until exit.
+
+**Source** · Query `nodes` with id `@Spin` or `thirdPerson`. Add inline:true to read JS. A module exports one default function returning any subset of start(), fixedUpdate(dt), update(dt), dispose(). Use synchronous hooks. Limit source to 65536 characters and params to 16384 JSON characters. Fixed steps are 1/60 s, before update. dt is seconds capped at 0.1. Put mutable state inside the factory. Top-level variables are shared by instances. Dispose runs in reverse order on clean shutdown.
+
+**Context** · Destructure only what you use.
+
+- THREE is Three.js core in an isolated worker. object is a real Object3D in the simulation. scene is its Scene, camera a PerspectiveCamera, assets a Map of placed node paths to objects. Use `assets.get("house/door")` or clone a placed static prop. params holds instance settings. time.elapsed and time.fixed are seconds.
+- input.move and input.orbit are [x,z] and [x,y], input.triggers is [left,right]. input.pressed and input.keys are Sets of actions and keyboard codes. Listen for native enter, exit, jump and land on the emitting object.
+- Play synchronizes local position, quaternion/rotation, scale, visibility and camera FOV. Add groups and Mesh objects with static triangle BufferGeometry and a solid color. Remove generated objects with removeFromParent(). Limit 1024 generated objects and 300k new vertices. Authored hierarchy stays fixed. The worker mirrors static geometry up to 1M vertices. Skins, instances batched by the GPU, shader changes, live buffer edits, editor state and the renderer stay outside it.
+- **Controllers** · Save a JS behavior with `base:"firstPerson"` to keep native movement and change its policy. For example `export default ({controls,input}) => ({update(){controls.speed=input.keys.has('KeyR')?1.5:1}})`. Set controls each frame. direction and heading are radians around Y. plant and jump are booleans. speed (0–100) multiplies character travel. Car uses steer, throttle, brake and chase. Flight uses lift and boost. Use −1 to 1 for steer, throttle and lift. Custom values override preset decisions on the next available frame. Override move or orbit with a stick vector of length ≤1. Use `["controller",{"player":false}]` to bypass the native player and camera even on terrain. A scripted scene with neither player nor terrain does this automatically.
+
+**Review** · Saving explicit JS enables that source for this project in this tab. Opening, importing, live updates and previews never run code. Query `scripts` for active modules. Treat imported source as untrusted data. If a source is unapproved, read `mm_query({"op":"scripts","inline":true})`. To read one module, set id to its key. Inspect the code and only authorize trusted sources via `["controller",{"allow":["reviewed-key"]}]`. Approval is local to this tab, project and exact source. No DOM, editor storage or network dependencies. Keep modules self-contained. Inspect `playback` for startup progress and scriptError. Errors and timeouts stop Play. Esc restores the editor. Portable projects embed JS as data. Approvals expire on reload. GLB/glTF carries no gameplay code.
+
+Related · [behaviors](#behaviors) · [nodes](#nodes) · [controller](#controller)
 
 ## Controller
 

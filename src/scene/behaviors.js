@@ -24,16 +24,34 @@ export function checkSignal(event, action) {
   )
 }
 
+function script(js, params) {
+  if (js == null && params === undefined) return {}
+  check(
+    typeof js === 'string' && js.trim() && js.length <= 65536,
+    'Expected a JavaScript module up to 65536 characters',
+  )
+  check(
+    params === undefined || (record(params) && JSON.stringify(params).length <= 16384),
+    'Expected params object up to 16384 characters',
+  )
+  return { js, params: params ?? {} }
+}
+
 // A fork stores only explicit settings. Omitted values follow component defaults.
-// Presets are plain dictionaries too. No scripts or scene objects enter the library.
+// Presets are plain dictionaries too. The library stores source as data only.
 export function defineBehavior(spec, parent = {}) {
   check(record(spec), 'Expected behavior definition. See help behaviors')
-  const { base, on: actions, ...changes } = spec
+  const { base, on: actions, js, params, ...changes } = spec
   if (base !== undefined && !(typeof base === 'string' && base.startsWith('@'))) {
     check(isPreset(base), 'Expected a controller preset or @behavior as base')
     parent = presets[base][1]
   }
-  const { on: inherited = [], ...parts } = parent
+  const { on: inherited = [], js: source, params: defaults, ...parts } = parent
+  check(params === undefined || (js !== null && record(params)), 'Expected params for a JS module')
+  const code =
+    js === null
+      ? {}
+      : script(js ?? source, params === undefined ? defaults : { ...defaults, ...params })
   const on = actions === undefined ? inherited : actions
   for (const [type, patch] of Object.entries(changes)) {
     check(type !== 'terrain', 'Use a scene for terrain')
@@ -43,7 +61,7 @@ export function defineBehavior(spec, parent = {}) {
       parts[type] = { ...parts[type], ...patch }
     }
   }
-  check(Object.keys(parts).length, 'Expected at least one behavior component')
+  check(code.js || Object.keys(parts).length, 'Expected components or js. See help behaviors')
   configureParts(parts)
   for (const group of [motors, cameras])
     check(
@@ -61,16 +79,17 @@ export function defineBehavior(spec, parent = {}) {
       'Signal needs matching trigger or motor',
     )
   }
-  return { ...parts, ...(on.length && { on }) }
+  return { ...parts, ...code, ...(on.length && { on }) }
 }
 
-export function behaviorInfo(id, { data, rev }) {
-  const { on, ...parts } = data
+export function behaviorInfo(id, { data, rev }, inline) {
+  const { on, js, params, ...parts } = data
   const needsTarget = on?.some(([, action]) => action[1] === '$target')
   return {
     rev,
     use: ['add', 'id', id, ...(needsTarget ? [{ target: 'nodeId' }] : [])],
     defaults: configureParts(parts),
+    ...(js && { params, js: inline ? js : true }),
     ...(on && { on }),
     extend: ['save', 'Custom', { behavior: { base: id } }],
   }
@@ -103,16 +122,44 @@ export function removeBehavior(node, name) {
 // Editing a raw component makes that assembly local. Preserve its other
 // components and signal rows, including their order relative to local actions.
 export function localize(node, type) {
-  for (const b of [...(node.behaviors ?? [])]) if (b.keys.includes(type)) detach(node, b, false)
+  for (const b of [...(node.behaviors ?? [])])
+    if (b.keys.includes(type)) {
+      if (b.js) {
+        // Keep the module when the user makes one of its native components local.
+        b.keys = []
+        b.signals = []
+        b.link = undefined
+        b.options = { params: b.params }
+      } else detach(node, b, false)
+    }
 }
 
 export function addComponent(node, type, options = {}, nodes) {
+  if (type === 'script') {
+    check(
+      record(options) &&
+        typeof options.name === 'string' &&
+        /^@.{1,64}$/.test(options.name) &&
+        options.js,
+      'Expected embedded script with @name and js',
+    )
+    type = new Behavior(options.name.slice(1), script(options.js, options.params))
+    options = {}
+  }
   let parts, binding
   const signals = []
   if (type instanceof Behavior) {
     check(record(options), 'Expected behavior options')
-    const { on = [], ...spec } = type.definition
-    const { target, ...patch } = options
+    const { on = [], js, params: defaults, ...spec } = type.definition
+    const { target, params: custom, ...patch } = options
+    check(custom === undefined || (js && record(custom)), 'Expected script params')
+    const params = { ...defaults, ...custom }
+    for (const k of Object.keys(patch))
+      if (js && Object.hasOwn(defaults, k)) {
+        params[k] = patch[k]
+        delete patch[k]
+      }
+    if (js) script(js, params)
     const needsTarget = on.some(([, action]) => action[1] === '$target')
     check(
       needsTarget ? identifier(target) && nodes.has(target) : target === undefined,
@@ -121,14 +168,23 @@ export function addComponent(node, type, options = {}, nodes) {
     parts = configureParts(spec, patch)
     for (const [event, [action, to, value]] of on)
       signals.push([event, [action, to === '$self' ? node.id : target, value]])
-    if (type.link)
-      binding = { name: type.name, link: type.link, options, keys: Object.keys(parts), signals }
+    if (type.link || js)
+      binding = {
+        name: type.name,
+        link: type.link,
+        options,
+        keys: Object.keys(parts),
+        signals,
+        ...(js && { js, params }),
+      }
   } else parts = configure(type, options)
 
   const keys = Object.keys(parts)
+  if (node.id === '$scene') check(binding?.js && !keys.length, 'Use a JS-only behavior on $scene')
   const replace =
     isPreset(type) || (type instanceof Behavior && controller(keys) && keys.includes('input'))
-  const previous = node.behaviors?.find((b) => b.name === type.name)
+  const previousIndex = node.behaviors?.findIndex((b) => b.name === type.name) ?? -1
+  const previous = node.behaviors?.[previousIndex]
   if (previous)
     for (const key of Object.keys(node.components))
       check(
@@ -151,5 +207,10 @@ export function addComponent(node, type, options = {}, nodes) {
   if (replace) for (const key of controllerParts) delete node.components[key]
   Object.assign(node.components, parts)
   node.signals.splice(insert, 0, ...signals)
-  if (binding) (node.behaviors ??= []).push(binding)
+  if (binding)
+    (node.behaviors ??= []).splice(
+      previousIndex < 0 ? node.behaviors.length : previousIndex,
+      0,
+      binding,
+    )
 }

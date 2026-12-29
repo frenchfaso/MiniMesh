@@ -103,6 +103,7 @@ function smallRecipe(recipe) {
     return value
   }
   for (const tuple of recipe) {
+    if (tuple[0] === 'add' && tuple[2] === 'script') return false
     const size = JSON.stringify(tuple, bounded).length
     remaining -= size + 1
     if (remaining < 0) return false
@@ -170,6 +171,8 @@ export function toolsFor(run, guide, save = download, painted) {
       return run(
         kind === undefined && offset === undefined ? ['assets', id] : ['assets', id, kind, offset],
       )
+    if (op === 'scripts') return run([op, id, inline])
+    if (op === 'nodes' && inline) return run([op, id, true])
     if (['terrain', 'nodes', 'tree', 'components', 'materials'].includes(op)) return run([op, id])
     if (op === 'ground') return run([op, points])
     if (op === 'ray' || op === 'route') return run([op, from, to])
@@ -209,7 +212,7 @@ export function toolsFor(run, guide, save = download, painted) {
   return [
     tool(
       'mm_exec',
-      'Edit atomically. Fuse fields or model meshes, apply PBR textures, rig, animate, build terrain, link prefabs and behaviors. Run useProject/save/open/import/undo/redo alone. See mm_help topic mm_exec or techniques. Screenshot after edits.',
+      'Edit atomically. Fuse fields or model meshes, apply PBR textures, rig, animate, build terrain, link prefabs and JS behaviors. Run useProject/save/open/import/undo/redo alone. See mm_help topic mm_exec or techniques. Screenshot after edits.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
@@ -259,9 +262,12 @@ export function toolsFor(run, guide, save = download, painted) {
           type: 'string',
           minLength: 1,
           description:
-            'Part, node path, component, @behavior or terrain rule. Assets filter or @name. Help accepts 1–12 names.',
+            'Part, node path, component, @behavior, script key or terrain rule. Assets filter or @name. Help accepts 1–12 names.',
         },
-        inline: { type: 'boolean', description: 'Allow large get or recipe replies.' },
+        inline: {
+          type: 'boolean',
+          description: 'Include code for nodes/scripts or large data for get/recipe.',
+        },
         rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
         top: { type: 'integer', minimum: 1, maximum: 256, description: 'Stats by triangles.' },
         kind: choices('vertex', 'edge', 'face', ...kinds),

@@ -4,7 +4,7 @@ import {
   Box3,
   Vector3,
   Float32BufferAttribute,
-  Uint16BufferAttribute,
+  BufferAttribute,
   Skeleton,
   SkinnedMesh,
 } from 'three'
@@ -53,20 +53,33 @@ function bind(mesh, bones, sharpness, overrides) {
     new Box3().setFromPoints(centers).getSize(new Vector3()).length() * 0.02,
   )
   const p = new Vector3()
+  // Skinning needs only four influences. Stable insertion preserves joint
+  // order on ties and avoids allocating and sorting a list per vertex.
+  const distances = new Float64Array(4)
+  const slots = Math.min(4, centers.length)
   for (let i = 0; i < count; i++) {
     p.fromBufferAttribute(g.attributes.position, i)
-    const nearest = centers
-      .map((center, j) => [j, center.distanceToSquared(p) + radius * radius])
-      .sort((a, b) => a[1] - b[1])
-      .slice(0, 4)
+    const offset = i * 4
+    distances.fill(Infinity)
+    for (let j = 0; j < centers.length; j++) {
+      const d = centers[j].distanceToSquared(p) + radius * radius
+      if (d >= distances[slots - 1]) continue
+      let k = slots - 1
+      while (k && d < distances[k - 1]) {
+        distances[k] = distances[k - 1]
+        indices[offset + k] = indices[offset + k - 1]
+        k--
+      }
+      distances[k] = d
+      indices[offset + k] = j
+    }
     let sum = 0
-    for (const [k, [j, d]] of nearest.entries()) {
-      indices[i * 4 + k] = j
-      const w = (nearest[0][1] / d) ** (sharpness / 2)
-      weights[i * 4 + k] = w
+    for (let k = 0; k < slots; k++) {
+      const w = (distances[0] / distances[k]) ** (sharpness / 2)
+      weights[offset + k] = w
       sum += w
     }
-    for (let k = 0; k < 4; k++) weights[i * 4 + k] /= sum
+    for (let k = 0; k < slots; k++) weights[offset + k] /= sum
   }
   for (const [ids, values] of overrides) {
     const pairs = Object.entries(values)
@@ -84,8 +97,8 @@ function bind(mesh, bones, sharpness, overrides) {
       }
     }
   }
-  g.setAttribute('skinIndex', new Uint16BufferAttribute(indices, 4))
-  g.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
+  g.setAttribute('skinIndex', new BufferAttribute(indices, 4))
+  g.setAttribute('skinWeight', new BufferAttribute(weights, 4))
   mesh.bind(new Skeleton(bones))
   mesh.frustumCulled = false
 }

@@ -14,8 +14,8 @@ export function instantiate(state, mount) {
   const dynamic = new Set()
   const scripts = []
   function collect(owner, path, object) {
-    for (const { name, js, params } of owner?.behaviors ?? [])
-      if (js) scripts.push({ name, path, object, js, params })
+    for (const { name, js, params, scope } of owner?.behaviors ?? [])
+      if (js) scripts.push({ name, path, object, js, params, scope })
   }
   function place(object, node) {
     const patch = node.override

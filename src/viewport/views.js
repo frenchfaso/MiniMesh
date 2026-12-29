@@ -373,6 +373,7 @@ export function modelThumbnail(model) {
 }
 export function thumbnail() {
   // Copy immediately after drawing, before either backend clears its swapchain.
+  if (playback.playing) return null
   render()
   const v = views.find((view) => !view.el.hidden)
   if (!v?.w || !v.h) return null
@@ -401,7 +402,6 @@ function copyView(x, y, w, h, width = 360) {
   return c.toDataURL('image/webp', 0.8)
 }
 function render() {
-  scheduled = false
   if (!renderer) return
   if (stageWidth !== stage.clientWidth || stageHeight !== stage.clientHeight) resize()
   if (!stageWidth || !stageHeight) return
@@ -430,10 +430,14 @@ function renderViews() {
   }
 }
 export function invalidate() {
-  if (!scheduled) {
-    scheduled = true
-    requestAnimationFrame(render)
-  }
+  // Synchronous thumbnails and orbit previews must not consume a pending
+  // animation frame. Only its own callback can release the scheduling slot.
+  if (scheduled) return
+  scheduled = true
+  requestAnimationFrame(() => {
+    scheduled = false
+    render()
+  })
 }
 function resize() {
   stageWidth = stage.clientWidth

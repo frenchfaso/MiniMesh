@@ -735,6 +735,9 @@ test('mm_help ranks real agent goals with bounded follow-ups', () => {
     ['live prefab', 'instance'],
     ['fps controller', 'nodes'],
     ['play mode', 'controller'],
+    ['play a game', 'controller'],
+    ['project trust', 'scripts'],
+    ['background job', 'status'],
     ['texture baking', 'glb'],
     ['export a level', 'minimesh'],
     ['smooth organic shape', 'sphere'],
@@ -759,6 +762,8 @@ test('mm_help ranks real agent goals with bounded follow-ups', () => {
       assert.ok(h({ topic }))
     }
   }
+  assert.match(h({ commands: 'async job' }), /status/)
+  assert.match(h({ commands: 'projectTrusted' }), /scripts/)
   assert.match(h({ search: 'ex' }), /mm_exec ex/)
   assert.match(h({ search: 'luminance' }), /textures/)
   assert.match(h({ search: 'zzzzz' }), /No match.*techniques/)
@@ -802,6 +807,7 @@ test('behavior discovery reaches saved logic through the same five WebMCP tools'
 test('scripts are discoverable, source reads are opt-in and examples use existing tools', async () => {
   const { mm_query: q, mm_help: h } = tools((row) => row)
   assert.match(JSON.stringify(await h.execute({ search: 'custom JavaScript' })), /scripts/)
+  assert.match(JSON.stringify(await h.execute({ search: 'sandbox' })), /scripts/)
   assert.deepEqual(await q.execute({ op: 'scripts', inline: true }), ['scripts', undefined, true])
   assert.deepEqual(await q.execute({ op: 'nodes', id: 'fly', inline: true }), [
     'nodes',
@@ -809,6 +815,9 @@ test('scripts are discoverable, source reads are opt-in and examples use existin
     true,
   ])
   const guide = await h.execute({ topic: 'scripts' })
+  assert.match(guide, /trusted:true/)
+  assert.match(guide, /future code/)
+  assert.match(await h.execute({ topic: 'projects' }), /projectTrusted/)
   const rows = [...guide.matchAll(/^(mm_\w+)\((.+)\)$/gm)].map(([, name, json]) => [
     name,
     JSON.parse(json),
@@ -830,17 +839,20 @@ test('game export ships the selected runtime and refuses model-only settings', a
   const { mm_export: x } = tools(
     (msg) => {
       assert.deepEqual(msg, ['file', 'game'])
-      return { version: 1, images: new Map(), source }
+      const modules = { behaviors: [{ js: source }] }
+      return { version: 1, images: new Map(), source, defs: new Map([['A', { modules }]]) }
     },
     (name, file) => {
       archive = file
     },
   )
   await assert.rejects(x.execute({ format: 'game', lods: 2 }), /asset settings/)
+  await assert.rejects(x.execute({ format: 'glb', compact: false }), /compact requires recipe/)
   const result = await x.execute({ format: 'game', name: 'Bay' })
   assert.equal(result.downloadRequested, 'Bay.zip')
   const files = unzipSync(new Uint8Array(await archive.arrayBuffer()))
   assert.ok(files['minimesh-runtime.js'] && files['minimesh-player.js'])
   assert.ok(!new TextDecoder().decode(files['index.html']).includes(source))
+  assert.match(new TextDecoder().decode(files['index.html']), /const mode='sandbox'/)
   assert.equal((await decodeGame(files['game.bin'])).source, source)
 })

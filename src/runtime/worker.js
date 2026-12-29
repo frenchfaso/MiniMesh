@@ -19,7 +19,7 @@ self.onmessage = ({ ports: [port] }) => {
     start(port, data, fail).catch(fail)
   }
 }
-async function start(port, { packet, options, size, webgl }, fail) {
+async function start(port, { packet, options, allowed, size, webgl }, fail) {
   port.postMessage({ phase: 'renderer' })
   const canvas = new OffscreenCanvas(...size)
   const renderer = new THREE.WebGPURenderer({
@@ -28,6 +28,7 @@ async function start(port, { packet, options, size, webgl }, fail) {
     alpha: true,
     forceWebGL: webgl,
   })
+  renderer.onDeviceLost = () => fail('Graphics device lost. Restart Play.')
   await renderer.init()
   renderer.toneMapping = THREE.NeutralToneMapping
   const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2'
@@ -54,7 +55,7 @@ async function start(port, { packet, options, size, webgl }, fail) {
   resize(size)
   const label = { textContent: '' }
   port.postMessage({ phase: 'behaviors' })
-  const modules = await behaviors(THREE, scene, camera, graph)
+  const modules = await behaviors(THREE, scene, camera, graph, allowed)
   const player = createPlayer({
     world,
     graph: () => graph,

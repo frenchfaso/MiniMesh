@@ -170,7 +170,7 @@ test('OBJ instancing shares geometry. Explicit static conversion yields an edita
   assert.equal(state.items[0].faces.length, 1)
   assert.equal(edit([['move', 'part1', [1, 0, 0]]], state).items[0].p[0], 1)
 })
-test('agent tools expose transfer, typed search and portable export without a fifth tool', async () => {
+test('agent tools expose transfer, typed search and portable export', async () => {
   let file
   const tools = toolsFor(
     (msg) => (Array.isArray(msg) && msg[0] === 'recipe' ? [['mesh', 'm', 'box']] : msg),
@@ -327,4 +327,20 @@ test('the gallery matches plain names and agent references regardless of case', 
   ]
   assert.deepEqual(list.filter(assetFilter(' @FiR ', 'model')), [list[0]])
   assert.deepEqual(list.filter(assetFilter('fir')), list)
+})
+
+test('imported archives count parts in every model and nodes in the level like a library save', () => {
+  const rows = [
+    ['scene', 'Prop'],
+    ['mesh', 'base', 'box'],
+    ['mesh', 'cap', 'sphere'],
+    ['scene', 'Level'],
+    ['node', 'root'],
+    ['instance', 'Prop', 'a'],
+    ['instance', 'Prop', 'b'],
+  ]
+  const result = importedRecipe(rows, 'Garden')
+  assert.equal(result.scene, 'Level')
+  assert.equal(result.kind, 'scene')
+  assert.equal(result.parts, 5)
 })

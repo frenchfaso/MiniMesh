@@ -445,3 +445,35 @@ test('retargeting preserves gait phase and scales travel on the destination rig'
     ],
   )
 })
+
+test('automatic skinning matches a stable nearest-four sort including equal distances', () => {
+  const centers = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [-1, 0, 0],
+    [0, -1, 0],
+    [0, 0, -1],
+    [1, 0, 0],
+  ]
+  for (const n of [1, 3, 7]) {
+    const bones = centers.slice(0, n).map((p, i) => ['bone', 'b' + i, i ? 'b0' : null, p])
+    const a = run([...bones, ['skin', 'part', '*', 3]])
+    const { position, skinIndex, skinWeight } = a.rig.meshes.get('part').geometry.attributes
+    const radius = Math.max(1e-6, Math.sqrt(n === 1 ? 0 : n === 3 ? 3 : 12) * 0.02)
+    for (let i = 0; i < position.count; i++) {
+      const p = new Vector3().fromBufferAttribute(position, i)
+      const rows = bones
+        .map((row, j) => [j, p.distanceToSquared(new Vector3(...row[3])) + radius ** 2])
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, 4)
+      const weights = rows.map(([, d]) => (rows[0][1] / d) ** 1.5)
+      const sum = weights.reduce((s, v) => s + v, 0)
+      for (let k = 0; k < 4; k++) {
+        assert.equal(skinIndex.getComponent(i, k), rows[k]?.[0] ?? 0)
+        assert.equal(skinWeight.getComponent(i, k), Math.fround(Math.fround(weights[k] ?? 0) / sum))
+      }
+    }
+    a.rig.dispose()
+  }
+})

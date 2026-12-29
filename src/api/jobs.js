@@ -13,7 +13,11 @@ export function jobs(painted) {
   }
   function submit(background, phase, work) {
     guard()
-    if (!background) return work()
+    if (!background) {
+      // Do not report the previous project's job alongside a new edit.
+      last = undefined
+      return work()
+    }
     const job = ++serial
     report = (phase, progress) => {
       last = {

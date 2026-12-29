@@ -10,7 +10,7 @@ async function level() {
 
 // Small browser shell for distributed games. Custom hosts can drive
 // launchGame directly, using the same input frame as editor Play.
-export function play(canvas, onExit = () => {}) {
+export function play(canvas, onExit = () => {}, { mode = 'sandbox' } = {}) {
   const events = new AbortController(),
     { signal } = events
   const keys = new Set(),
@@ -29,7 +29,7 @@ export function play(canvas, onExit = () => {}) {
     onExit(message)
   }
   try {
-    run = launchGame(canvas, level, { onError: stop })
+    run = launchGame(canvas, level, { mode, onError: stop })
   } catch (e) {
     stop(e.message)
     return
@@ -51,9 +51,11 @@ export function play(canvas, onExit = () => {}) {
     () => {
       keys.clear()
       taps.clear()
+      wheel = drag[0] = drag[1] = 0
     },
     { signal },
   )
+  window.addEventListener('pagehide', () => stop(), { signal })
   canvas.addEventListener(
     'pointermove',
     (e) => {

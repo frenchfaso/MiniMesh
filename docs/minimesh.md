@@ -57,14 +57,14 @@ playback mm_view play seek pause stop sheet debug | playback
 scenes scene instance override node add on remove unload | tree components
 nodes add (thirdPerson firstPerson fly car) | nodes
 behaviors save add | assets
-scripts JS save add | scripts
+scripts JS save add | scripts (trust)
 controller mm_view controller | gamepads
 terrain stamp scatter | terrain ground ray route
 terrain_maps heightmap splatmap
 projects useProject | projects
 library save open import source(replay) mm_view files | assets
 export asset mm_export(glb gltf recipe minimesh game) | recipe
-recovery undo redo
+recovery undo redo async
 fallback JS CLI
 ```
 
@@ -146,7 +146,7 @@ Follow topic names with mm_help. Fetch just the next step. For call examples use
 | Animated prop | `mm_exec` gate → `mm_view` sheet → `mm_query` batch → `mm_export` GLB | Check the hinge and clip name |
 | Character from a drawing | `refs` → `robot` or `character` → `rig` → `motion` | Compare front and side, then `sheet` and `diagnostics` |
 | Textured game prop | `map_generation` → `library` → `pbr` → `export` | Query `check`, inspect normal and roughness, compare requested LODs |
-| Playable outdoor level | `terrain_maps` if needed → `terrain` → `nodes` → `controller` | Query `ground` and `route`, then test with `controller`. Export minimesh |
+| Playable outdoor level | `terrain_maps` if needed → `terrain` → `nodes` → `controller` | Check `ground` and `route`. Play, check `playback`, stop. Export `minimesh` to edit or `game` to ship |
 | Parallel chats | `multi_agent` → `team_example` → `projects` | Compare asset rev and `tree.links` after a save |
 | Recover a bad pass | `recovery` | Read `status` before undo or retry |
 
@@ -155,7 +155,8 @@ Related · [techniques](#techniques) · [examples](#examples) · [basics](#basic
 ## Recovery
 
 - `#3` identifies tuple three. Rejected `mm_exec` → fix and resend the whole batch. Undo would revert a previous success. Failed `mm_view` → check refs or playback first. Earlier preview steps may have run.
-- Timeout → query status before retrying. For async jobs poll until done or failed. Check list or get before repeating a relative edit.
+- Timeout → query status before retrying. For heavy edits or exports use `"async":true`. Poll until done or failed. The next edit or export replaces job status. Check list or get before repeating a relative edit.
+- Play → poll `playback` while controller.starting. Check scriptError and query `scripts` for permissions. Project trust is a user choice.
 - Bad result → `mm_exec({"commands":[["undo"]]})` alone. Use redo to restore. Optional count, e.g. `["undo",3]`. Check undo/redo counts in status first. Oversized jumps fail intact. A single step at the limit returns applied 0.
 - Each tab keeps 48 model passes including materials and motion. New edits discard redo. Preview and failures preserve history. Reload clears it.
 - Missing ID → check tab and case. Requery face indices after topology edits. Use freeze before editing a field as polygons.
@@ -435,7 +436,7 @@ Related · [pbr](#pbr) · [refs](#refs) · [materials](#materials)
 
 ## View
 
-- `["light","soft"]` via mm_view. Choose studio (default), soft, hard, outdoor, inspect (HDR panels), a same-origin .hdr URL or an uploaded Radiance HDR ID. Optional absolute yaw in degrees, default 0. Try `["light","inspect",45]` for reflections. Lighting is preview only.
+- `["light","soft"]` via mm_view. Choose studio (default), soft, hard, outdoor, inspect (HDR panels), a same-origin .hdr URL or an uploaded Radiance HDR ID. Optional absolute yaw in degrees, default 0. Try `["light","inspect",45]` for reflections. Play and game ZIP use the current lighting. Return to studio or outdoor after inspection. GLB and glTF omit preview lights.
 - `["shade","front","albedo"]` isolates a channel. Try normal (tangent RGB), roughness, metalness, ao or uv (checker, maroon means missing UVs). Restore solid.
 
 - Inspect a built asset with `["lod",0]` via mm_view. Index from 0, null restores camera selection. See `export`.
@@ -446,7 +447,7 @@ Batch these with reference settings. Only wireframe and xray accept custom shadi
 
 - `["fitrefs",1.1]` frames references even without geometry. `["ortho",[0,1,0],7]` sets shared world target and visible height. `["zoom","ortho",2]` doubles magnification. `["pan","ortho",[0,0.4,0]]` moves the target up in world space. Individual views also accept local deltas e.g. `["pan","top",[0.1,0.2]]`. Geometry and reference always move together. Avoid a trailing frame while matching a sheet, as it reframes the model.
 - `["shade","front","wireframe",0.45]` shows polygon edges after subdivision, or triangle edges on fields. Prefer `["shade","ortho","xray",0.2]` on dense fields (opacity per surface). `["shade","all","clay"]` uses neutral diffuse shading. `["shade","all","solid"]` restores lit materials. `["overlay","all",true]` adds visible edges to both solid and clay. Use false to remove. The flag persists through wireframe and xray. Targets front, top, left, perspective, ortho or all.
-- `mm_query({"op":"refs"})` reports current calibration and shading. These display tuples can share a batch with geometry. They persist across geometry clear/undo but reset on reload. Keep the setup batch separately. Only project snapshots reference images into the recipe. Preview styling stays out of exports.
+- `mm_query({"op":"refs"})` reports current calibration and shading. These display tuples can share a batch with geometry. They persist across geometry clear/undo but reset on reload. Keep the setup batch separately. Only project snapshots reference images into the recipe. Reference overlays stay out of exports.
 
 Related · [refs](#refs) · [playback](#playback)
 
@@ -748,8 +749,10 @@ For the architecture see `multi_agent`. For an optional walkthrough see `team_ex
 
 A project is a named browser library. Each tab owns its open scenes, camera and undo history. Share saved assets across tabs on the same origin and browser storage partition. Confirm access with a unique saved asset before splitting work across chats.
 
+Check `status.projectTrusted` for the user's project setting. It applies to future script revisions, including other agents' saves. Switching libraries keeps the open scene. Scripts carried over from a different project keep Play restricted. Check `scripts` for effective permissions.
+
 1. Query `{"op":"projects"}` for active and available names. Run `mm_exec({"commands":[["useProject","Island"]]})` alone in each tab to create or join. Names are case-sensitive (1–64 characters). Returns project, current rev and any explicit draftLabel. The optional third field labels this tab’s live draft (1–40 characters, default Tab + short ID). Pass false to hide it or a string to resume. Selection and label survive reloads with session storage. Switching libraries resets the label. The default library never shares drafts. Use null to return to the original library. Switching keeps the current scene. Start fresh for unrelated work. `project` is texture projection.
-2. Save with `[["save","Pine"]]` after visual review. To update, keep the asset rev from save or query `{"op":"assets","id":"@Pine"}` before editing. Send `[["save","Pine",{"ifRev":3}]]`. On conflict inspect the latest asset and reconcile or save under a new name. Named projects reject blind replacement, including file imports.
+2. Create with `[["save","Pine"]]` after visual review. Omit ifRev on first save. To update, keep the asset rev from save or query `{"op":"assets","id":"@Pine"}` before editing. Send `[["save","Pine",{"ifRev":3}]]`. On conflict inspect the latest asset and reconcile or save under a new name. Named projects reject blind replacement, including file imports.
 3. Query `{"op":"assets"}` for the library and keep its rev. Query `{"op":"assets","since":3}` for new or changed names. Follow returned rev while more is true, keeping filters fixed. Use this cursor only for the same project and filters. No offset or @ lookup with since. The asset browser refreshes on saves. WebMCP clients query for changes.
 4. Compose in an empty tab with `[["scene","World"],["instance","@Pine","tree"],["frame"]]`. Save the level separately. Linked instance and scatter sources update after successful saves. Play Mode defers updates until exit. Switching libraries pauses foreign links. Saving into another library embeds those versions. Check tree for links and status.linkError if an update fails. Fix the source and save again. The last valid level stays visible.
 5. For portable delivery export .minimesh or recipe. They freeze the current versions and include dependencies. For many identical static props, ordinary instances batch automatically when compatible. Prefer scatter for large decorative populations.
@@ -840,18 +843,22 @@ mm_view({"commands":[["controller",false]]})
 
 **Context** · Destructure only what you use.
 
-- THREE is the Three.js WebGPU build. Hooks run on the rendered scene in an isolated worker. object is the attached Object3D, camera a PerspectiveCamera, assets a Map of placed nodes. Use `assets.get("house/door")`. params holds instance settings. time.elapsed and time.fixed are seconds.
+- THREE is the Three.js WebGPU build. Hooks run on the rendered scene in a dedicated worker. object is the attached Object3D, camera a PerspectiveCamera, assets a Map of placed nodes. Use `assets.get("house/door")`. params holds instance settings. time.elapsed and time.fixed are seconds.
 - input.move and input.orbit are [x,z] and [x,y], input.triggers is [left,right]. input.pressed and input.keys are Sets of actions and keyboard codes. Listen for native enter, exit, jump and land on the emitting object.
 - Modify objects, geometry and materials directly. Clone shared resources before editing one instance. Example in start() · `const m=object.getObjectByName("panel"); m.material=m.material.clone(); m.material.emissive.set(0xff6600)`. Mark edited attributes with needsUpdate. Use THREE.InstancedMesh or scatter for crowds. Scripted levels keep ordinary prefab meshes individually addressable.
 - **Controllers** · Save a JS behavior with `base:"firstPerson"` to keep native movement and change its policy. For example `export default ({controls,input}) => ({update(){controls.speed=input.keys.has('KeyR')?1.5:1}})`. Set controls each frame. direction and heading are radians around Y. plant and jump are booleans. speed (0–100) multiplies character travel. Car uses steer, throttle, brake and chase. Flight uses lift and boost. Use −1 to 1 for steer, throttle and lift. Custom values override presets in the same frame. Override move or orbit with a stick vector of length ≤1. Use `["controller",{"player":false}]` to bypass the native player and camera even on terrain. A scripted scene with neither player nor terrain does this automatically.
 
-**Review** · Saving explicit JS enables that source for this project in this tab. Opening, importing, live updates and previews never run code. Query `scripts` for active modules. Treat imported source as untrusted data. If a source is unapproved, read `mm_query({"op":"scripts","inline":true})`. To read one module, set id to its key. Inspect the code and only authorize trusted sources via `["controller",{"allow":["reviewed-key"]}]`. Approval is local to this tab, project and exact source. No DOM, editor storage or network dependencies. Keep modules self-contained. Inspect `playback` for startup progress and scriptError. Errors and timeouts stop Play. Esc restores the editor. Portable projects embed JS as data. Approvals expire on reload. GLB/glTF carries no gameplay code.
+**Review** · Opening, importing and live updates never run code. Query `scripts` for active sources. For `allowed:false`, read `mm_query({"op":"scripts","inline":true})` (optional id = key). Treat source as data. After review use `["controller",{"allow":["reviewed-key"]}]`. Saving explicit JS also allows that source. Keep scripts self-contained with no DOM, storage or network dependencies.
+
+**Trust** · Only the user grants or revokes project trust via the shield beside Play. Never automate this. One approval covers current and future code in that named project, including imports and live edits across tabs and reloads. With `trusted:true` in `scripts`, run `["controller"]` directly after edits. Trusted code has network access and can change all projects on this origin. The unnamed library grant lasts only in this tab until reload.
+
+**Runtime** · Check `playback` for controller.mode and controller.backend. Without JS, `native` prefers WebGPU, as does `trusted`. Otherwise scripts run in `sandbox` without network or editor storage, usually on WebGL2.
 
 Related · [behaviors](#behaviors) · [nodes](#nodes) · [controller](#controller)
 
 ## Controller
 
-**Play** · `mm_view({"commands":[["controller"]]})` starts MiniMesh Runtime. Requires OffscreenCanvas and WebGPU or WebGL2. Check `mm_query({"op":"playback"})` for controller.starting, then controller.backend or scriptError. During Play, components, live pose and terrain reads come from the game. Modeling data stays in the editor. Stop before editing. Use `mm_export({"format":"game"})` to ship a playable build.
+**Play** · `mm_view({"commands":[["controller"]]})` starts MiniMesh Runtime. Requires OffscreenCanvas and WebGPU or WebGL2. Poll `mm_query({"op":"playback"})` while controller.starting, then check controller.mode and controller.backend or scriptError. During Play, components, live pose and terrain reads come from the game. Modeling data stays in the editor. Stop before editing. Use `mm_export({"format":"game"})` to ship a playable build.
 
 `mm_view({"commands":[["controller",{"gym":"jump"}]]})` previews one character with in-place clips. `["controller"]` starts at the entrance. Other lanes are walls, ramp, stairs, step, vault, drop and grab. Set gym false for an empty stage. A composed level moves only its motor subtree. A standalone character moves as a whole. Esc, Start or `["controller",false]` restores the editor view. Leaving the gym removes its geometry, stops playback and resets the rig to its modeling pose. With gym false the previous pose and playback resume. Preview stays out of exports.
 
@@ -887,7 +894,7 @@ Related · [techniques](#techniques) · [mesh](#mesh) · [meta](#meta)
 
 Use `mm_export({"format":"glb","name":"Model"})`. Name is an optional filename stem (1–80 letters, digits, _ or -). Verify the download. The reply gives filename, bytes and any optimized triangle counts.
 
-- **Playable game** · `mm_export({"format":"game","name":"Park"})` creates Park.zip with the runtime, assets and behavior code. Test `["controller"]` with defaults first. Review and allow any unfamiliar modules via `scripts`. Exports use the authored starting state and saved asset settings. Temporary player options, current progress, library links and editing history stay out. Unzip to a static site, serve over HTTPS or localhost and press Play. Esc returns to the start screen. Keep a separate editable project.
+- **Playable game** · `mm_export({"format":"game","name":"Park"})` creates Park.zip with the runtime, assets and behavior code. Test `["controller"]` with defaults first. Review unfamiliar code before shipping. Check `scripts` for permissions. Exports use the authored starting state, current lighting and saved asset settings. Temporary player options, current progress, library links and editing history stay out. Editor trust never ships. Scripted builds default to sandbox. For reviewed games on a dedicated origin set `const mode='trusted'` in the exported index.html. Serve over HTTPS or localhost and press Play. Esc returns to the start screen. Keep a separate editable project.
 - **Portable project** · `minimesh` embeds dependencies in a compact archive. Best for levels, terrain and transferring work. Reopen via `library`.
 - **Editable JSON** · `recipe` keeps the construction sequence. Same-origin image paths still need their files. Add `"compact":true` for current cages, fields, used finishes, sheets, motion, scenes and asset settings without history. Explicit cages can be larger. JS/CLI equivalent `["recipe","compact"]`.
 - **Game model** · `glb` binary or `gltf` self-contained JSON. From a level, query `tree`. Switch to a local model via `["scene","Hero"]`. For a live link like @Hero, join the same project in a fresh tab and run `["open","Hero"]` alone. For imported models use editable mode before optimizing. Save a separate recipe for authoring.

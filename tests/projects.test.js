@@ -48,7 +48,8 @@ test('two writers cannot overwrite the same revision or partially commit an impo
   const current = await lookup('Rock')
   assert.equal(current.rev, 2)
   await assert.rejects(storeAssets([item('Rock')], true), /ifRev/)
-  await assert.rejects(storeAssets([item('New')], false, false, 0), /Stale asset/)
+  await assert.rejects(storeAssets([item('New')], false, false, 0), /Omit ifRev for the first save/)
+  await assert.rejects(lookup('New'), /Unknown asset/)
   await assert.rejects(storeAssets([item('Lost'), item('Rock')], false, true), /Name in use/)
   await assert.rejects(lookup('Lost'), /Unknown asset/)
   const [same] = await storeAssets([item('Rock', current.data)], false, true)
@@ -122,4 +123,38 @@ test('a draft label or opt-out belongs to the selected project in one tab', asyn
   assert.equal((await useProject('Valley')).draftLabel, false)
   assert.deepEqual(await useProject('Mountain'), { project: 'Mountain', rev: 0 })
   await useProject(null)
+})
+
+test('embedded bitmap storage preserves user-defined behavior parameters', async () => {
+  await useProject('Bitmap params')
+  const data = {
+    js: 'export default () => ({})',
+    params: {
+      texture: 'data:image/png;base64,ZW1wdHk=',
+      user: { __mm: 0 },
+      nested: [{ __mm: 42, text: 'keep' }],
+    },
+  }
+  await storeAssets([{ name: 'Material', kind: 'behavior', data }])
+  assert.deepEqual((await lookup('Material')).data, data)
+})
+
+test('updating an asset scans the catalog only when it drops a shared file', async (t) => {
+  await useProject('Shared files')
+  const texture = 'data:image/png;base64,ZW1wdHk='
+  const scans = t.mock.method(IDBObjectStore.prototype, 'getAll')
+  const blobCount = () =>
+    transaction('readonly', (_, recipes) => {
+      const count = recipes.count(IDBKeyRange.bound(['blob'], ['blob', []]))
+      return () => count.result
+    })
+  const [a, b] = await storeAssets([item('A', texture), item('B', texture)])
+  const [edited] = await storeAssets([item('A', { texture, scale: 2 })], false, false, a.rev)
+  assert.equal(scans.mock.callCount(), 0)
+  assert.equal(await blobCount(), 1)
+  await storeAssets([item('A', 'plain')], false, false, edited.rev)
+  assert.equal((await lookup('B')).data, texture)
+  assert.equal(await blobCount(), 1)
+  await storeAssets([item('B', 'plain')], false, false, b.rev)
+  assert.equal(await blobCount(), 0)
 })

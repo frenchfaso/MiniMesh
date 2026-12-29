@@ -221,8 +221,43 @@ main[data-sheet] > * {
   visibility: hidden;
 }
 
-#controller[hidden] {
+button[hidden],
+#script-trust[aria-pressed='false'] .check {
   display: none;
+}
+#review {
+  width: min(460px, 94vw);
+  overflow-wrap: anywhere;
+}
+#review div {
+  max-height: 34vh;
+  overflow: auto;
+  border-radius: 6px;
+}
+#review details {
+  padding: 8px 12px;
+  background: #191a21;
+}
+#review summary {
+  cursor: pointer;
+  color: #c6b5ff;
+}
+#review pre {
+  white-space: pre-wrap;
+}
+#review form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+#review button {
+  position: static;
+  width: auto;
+  padding: 5px 10px;
+}
+#grant {
+  border-color: #b6a2ff80;
 }
 #playing {
   position: absolute;
@@ -243,6 +278,10 @@ main[data-sheet] > * {
   max-width: 90vw;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+#playing[role='alert'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 #controller .stop,

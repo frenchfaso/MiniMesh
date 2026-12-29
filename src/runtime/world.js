@@ -52,24 +52,38 @@ export function gameWorld(packet) {
   const clips = loader.parseAnimations(Object.values(meta.animations))
   const placements = [],
     instances = [],
-    mixers = []
+    mixers = [],
+    imports = new Map()
   function mount(def, parent, path) {
     const cache = new Map(),
       surfaces = []
     let animation
     if (def.external) {
       const root = loader.parseObject(def.external, geometries, materials, textures, clips)
-      const skeletons = loader.parseSkeletons(Object.values(meta.skeletons), root)
-      loader.bindSkeletons(root, skeletons)
+      // Share clip data and skeleton definitions. Each copy binds its own
+      // bones, without rebuilding every other imported rig in the level.
+      if (!imports.has(def)) {
+        const ids = new Set()
+        root.traverse((o) => {
+          if (o.isSkinnedMesh && o.skeleton) ids.add(o.skeleton)
+        })
+        const first = def.clips[0]
+        imports.set(def, {
+          skeletons: Array.from(ids, (id) => meta.skeletons[id]),
+          clip: first && (clips[first.uuid] ?? T.AnimationClip.parse(first)),
+        })
+      }
+      const { skeletons, clip } = imports.get(def)
+      if (skeletons.length) loader.bindSkeletons(root, loader.parseSkeletons(skeletons, root))
       loader.bindLightTargets(root)
       parent.add(root)
       cache.set('source', { obj: root })
       root.traverse((o) => {
         if (o.isMesh) surfaces.push(o)
       })
-      if (def.clips.length) {
+      if (clip) {
         const mixer = new T.AnimationMixer(root)
-        mixer.clipAction(T.AnimationClip.parse(def.clips[0])).play()
+        mixer.clipAction(clip).play()
         mixers.push(mixer)
       }
     } else {

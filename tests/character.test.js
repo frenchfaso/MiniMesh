@@ -223,6 +223,8 @@ test('background WebMCP work reports progress without queueing status or duplica
   save.execute({ format: 'glb', compact: true, async: true })
   await new Promise((r) => setTimeout(r, 5))
   assert.match((await status()).error, /compact/)
+  await save.execute({ format: 'recipe', compact: true })
+  assert.deepEqual(await status(), { n: 1 })
 })
 
 test('connected falloff uses the nearest selected vertex for all component kinds', () => {

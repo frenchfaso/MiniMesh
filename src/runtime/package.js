@@ -16,14 +16,20 @@ const types = {
 export async function encodeGame(packet) {
   const files = {},
     ids = new Map()
-  for (const image of new Set(packet.images.values())) {
-    if (image.data) continue
-    const canvas = new OffscreenCanvas(image.width, image.height)
-    canvas.getContext('2d').drawImage(image, 0, 0)
-    image.close()
-    const id = 'image' + ids.size
-    files[id] = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())
-    ids.set(image, id)
+  const pending = new Set(packet.images.values())
+  try {
+    for (const image of pending) {
+      if (image.data) continue
+      const canvas = new OffscreenCanvas(image.width, image.height)
+      canvas.getContext('2d').drawImage(image, 0, 0)
+      pending.delete(image)
+      image.close()
+      const id = 'image' + ids.size
+      files[id] = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())
+      ids.set(image, id)
+    }
+  } finally {
+    for (const image of pending) if (!image.data) image.close()
   }
   function encode(value) {
     if (value === undefined) return ['undefined']

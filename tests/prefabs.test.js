@@ -472,6 +472,8 @@ test('JS behaviors survive scene switches, live updates, pins, history and porta
   await saveBehavior('Spin', { base: '@Spin', params: { rate: 5 } }, rev)
   for (const s of [await updatedLinks(scene), await reopen('ScriptWorld')]) {
     assert.deepEqual(rates(s), { ...old, 'a/$scene': 5, 'b/$scene': 5 })
+    assert.ok(graph(s).scripts.every((script) => script.scope === 'Script-prefabs'))
+    assert.ok(!JSON.stringify(snapshot(s)).includes('Script-prefabs'))
     assert.equal(s.links.size, 2)
   }
   const offline = await edit(archive.data)

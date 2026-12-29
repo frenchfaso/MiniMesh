@@ -1,3 +1,4 @@
+import { project } from '../assets/projects.js'
 import { check, identifier, record, triple } from '../animation/schema.js'
 import {
   cameras,
@@ -175,7 +176,7 @@ export function addComponent(node, type, options = {}, nodes) {
         options,
         keys: Object.keys(parts),
         signals,
-        ...(js && { js, params }),
+        ...(js && { js, params, scope: project }),
       }
   } else parts = configure(type, options)
 

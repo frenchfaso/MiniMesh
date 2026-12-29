@@ -94,8 +94,11 @@ async function load(text) {
 }
 
 // Only called by the isolated runtime, never by the editor.
-export async function behaviors(THREE, scene, camera, graph) {
+export async function behaviors(THREE, scene, camera, graph, allowed) {
   if (!graph?.scripts.length) return
+  // Check the entire compiled world before importing even the first module.
+  if (allowed && graph.scripts.some(({ js }) => !allowed.has(js)))
+    throw Error('Game scripts changed. Review scripts before Play.')
   const assets = new Map([...graph.nodes].map(([path, n]) => [path, n.object]))
   const sources = new Map(),
     entries = []

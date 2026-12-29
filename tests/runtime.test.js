@@ -50,6 +50,14 @@ async function level(source, script = false) {
   return structuredClone(packet)
 }
 
+function installGlobals(t, globals) {
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+    t.after(() => (old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]))
+  }
+}
+
 test('Play shares resources across instances and keeps live editor buffers intact', async () => {
   const source = model()
   const packet = await level(source)
@@ -163,7 +171,7 @@ test('terrain runtime uses the compiled field for rendering, spawn and ground qu
   ground.dispose()
 })
 
-test('imported GLTF scenes retain their hierarchy, skin and animation per instance', async () => {
+test('imported GLTF scenes retain their hierarchy, skin and animation per instance', async (t) => {
   const root = new T.Group(),
     bone = new T.Bone()
   bone.name = 'shoulder'
@@ -179,9 +187,22 @@ test('imported GLTF scenes retain their hierarchy, skin and animation per instan
       new T.NumberKeyframeTrack('shoulder.position[x]', [0, 1], [0, 2]),
     ]),
   ]
-  const { mixers, graph } = gameWorld(await level({ external: true, root, clips }))
+  const packet = await level({ external: true, root, clips })
+  // Another imported model in the same game has its own bones. Loading
+  // a Car must not bind or allocate that other model's skeleton.
+  const other = new T.Skeleton([new T.Bone()])
+  packet.meta.skeletons[other.uuid] = other.toJSON()
+  const parse = t.mock.method(T.AnimationClip, 'parse')
+  const parseSkeletons = t.mock.method(T.ObjectLoader.prototype, 'parseSkeletons')
+  const { mixers, graph } = gameWorld(packet)
+  assert.equal(parse.mock.callCount(), 1)
+  assert.deepEqual(
+    parseSkeletons.mock.calls.filter((c) => c.arguments[0]).map((c) => c.arguments[0].length),
+    [1, 1],
+  )
   const [a, b] = ['a', 'b'].map((id) => graph.nodes.get(id).object.children[0].children[0])
   assert.notEqual(a.skeleton.bones[0], b.skeleton.bones[0])
+
   mixers[0].update(0.5)
   assert.equal(a.skeleton.bones[0].position.x, 1)
   assert.equal(b.skeleton.bones[0].position.x, 0)
@@ -203,6 +224,9 @@ test('the shipping package preserves binary data, maps, script params and unboun
 
 test('editor forwards one query tuple during startup and bounds the frame queue', async (t) => {
   const { runtimeSession } = await import('../src/viewport/session.js')
+  const { authored } = await import('../src/runtime/permissions.js')
+  const js = 'export default () => ({})'
+  authored(js)
   const frames = []
   let port, control
   const screen = { transferFromImageBitmap() {} }
@@ -234,33 +258,208 @@ test('editor forwards one query tuple during startup and bounds the frame queue'
     }),
     querySelector: () => ({ after() {} }),
   }
-  for (const [name, value] of Object.entries({
+  installGlobals(t, {
     document: dom,
     location: { search: '' },
     devicePixelRatio: 1,
     OffscreenCanvas: class {},
-  })) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name)
-    Object.defineProperty(globalThis, name, { value, configurable: true })
-    t.after(() =>
-      before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name],
-    )
-  }
+  })
   t.mock.method(globalThis, 'fetch', async () => new Response('runtime'))
   const session = runtimeSession({
-    graph: () => ({ scripts: [{}] }),
+    graph: () => ({ scripts: [{ js, scope: null }] }),
     animation: () => null,
     label: {},
     fail: assert.fail,
     capture: () => ({ images: new Map() }),
   })
   session.start({})
+  assert.equal(session.info().mode, 'sandbox')
   t.after(() => session.exit())
   const query = ['components', 'fan']
   assert.deepEqual(await session.query(query), query)
   for (let i = 0; i < 5; i++) session.tick(0.016, null, new Set(['KeyW']), [0, 0], 0)
   assert.deepEqual(await session.query(['ground', [[0, 0]]]), ['ground', [[0, 0]]])
   assert.equal(frames.length, 1)
+  assert.equal(session.info().mode, 'sandbox')
   assert.deepEqual(Object.keys(frames[0]).sort(), ['drag', 'dt', 'keys', 'pad', 'size', 'zoom'])
   session.exit()
+})
+
+test('native and trusted Play use direct workers, pin source at startup and terminate on exit', async (t) => {
+  const { runtimeSession } = await import('../src/viewport/session.js')
+  const { trustProject } = await import('../src/runtime/permissions.js')
+  const script = { js: 'export default () => ({})', scope: null }
+  const graph = { ground: {}, scripts: [] }
+  let packet, terminated
+  class Worker {
+    constructor(url) {
+      assert.equal(url, './minimesh-runtime.js')
+    }
+    postMessage(_, [port]) {
+      this.port = port
+      port.onmessage = ({ data }) => {
+        if (data.packet) {
+          packet = data
+          port.postMessage({ ready: true, info: { backend: 'WebGPU' } })
+        }
+        if (data.query) port.postMessage({ id: data.id, result: 'ok' })
+        if (data.stop) port.postMessage({ done: true })
+      }
+      port.postMessage({ boot: true })
+    }
+    terminate() {
+      this.port.close()
+      terminated.resolve()
+    }
+  }
+  const document = {
+    createElement(tag) {
+      assert.equal(tag, 'canvas')
+      return {
+        getContext: () => ({ transferFromImageBitmap() {} }),
+        remove() {},
+        clientWidth: 80,
+        clientHeight: 40,
+      }
+    },
+    querySelector: () => ({ after() {} }),
+  }
+  const globals = {
+    document,
+    Worker,
+    devicePixelRatio: 1,
+    OffscreenCanvas: class {},
+    location: { search: '' },
+  }
+  installGlobals(t, globals)
+  t.mock.method(globalThis, 'fetch', assert.fail)
+  const session = runtimeSession({
+    graph: () => graph,
+    animation: () => null,
+    label: {},
+    fail: assert.fail,
+    capture: () => ({ images: new Map() }),
+  })
+  t.after(() => {
+    session.exit()
+    trustProject(false)
+  })
+  for (const mode of ['native', 'trusted']) {
+    terminated = Promise.withResolvers()
+    session.start({})
+    assert.equal(session.info().mode, mode)
+    graph.scripts = [{ js: 'changed during startup' }]
+    assert.equal(await session.query(['components', 'root']), 'ok')
+    assert.deepEqual(session.info(), { backend: 'WebGPU', mode })
+    assert.deepEqual([...packet.allowed], mode === 'native' ? [] : [script.js])
+    session.exit()
+    await terminated.promise
+    graph.scripts = [script]
+    trustProject(true)
+  }
+})
+
+test('four terrain layers share packed ORM maps in both Play and game.bin', async () => {
+  const { encodeGame, decodeGame } = await import('../src/runtime/package.js')
+  const state = edit([
+    ['scene', 'Island'],
+    ['node', 'land'],
+    ['add', 'land', 'terrain', { size: 32 }],
+  ])
+  const field = generate(state.nodes.get('land').components.terrain, new Map())
+  state.images = new Map()
+  const layers = field.surface.map((_, i) => {
+    const spec = { color: '#ffffff', roughness: 1, metalness: 1, emissiveMap: 'unused' }
+    for (const [channel, kind] of Object.entries({
+      map: 'rgb',
+      normalMap: 'normal',
+      roughnessMap: 'orm',
+      metalnessMap: 'orm',
+      aoMap: 'orm',
+    })) {
+      spec[channel] = kind + i
+      state.images.set(kind + i, {
+        width: 1,
+        height: 1,
+        data: new Uint8Array([128, 128, 255, 255]),
+      })
+    }
+    return { meters: 4, spec }
+  })
+  const graph = { ground: { layer: { field, layers } } }
+  const packet = await compileGame(state, { cache: new Map() }, graph, view)
+  assert.equal(packet.images.size, 12)
+  for (const copy of [structuredClone(packet), await decodeGame(await encodeGame(packet))]) {
+    const { spec } = copy.land.layers[0]
+    assert.equal(spec.roughnessMap, spec.aoMap)
+    assert.equal(spec.metalnessMap, spec.aoMap)
+    assert.equal(spec.emissiveMap, undefined)
+    const game = gameWorld(copy)
+    assert.equal(game.graph.ground.height(0, 0), heightAt(field, 0, 0))
+    game.graph.ground.dispose()
+  }
+})
+
+test('failed worker startup releases each captured bitmap once and rejects queued queries', async (t) => {
+  const { launchGame } = await import('../src/runtime/host.js')
+  class ImageBitmap {
+    closes = 0
+    close() {
+      this.closes++
+    }
+  }
+  installGlobals(t, {
+    ImageBitmap,
+    OffscreenCanvas: class {},
+    Worker: class {
+      constructor() {
+        throw Error('Cannot create worker')
+      }
+    },
+  })
+  const image = new ImageBitmap()
+  const failed = Promise.withResolvers()
+  const run = launchGame(
+    { getContext: () => ({ transferFromImageBitmap() {} }) },
+    () => ({
+      images: new Map([
+        ['a', image],
+        ['b', image],
+      ]),
+    }),
+    { mode: 'native', onError: failed.resolve },
+  )
+  const rejected = assert.rejects(run.query(['components', 'root']), /Play stopped/)
+  assert.equal(await failed.promise, 'Cannot create worker')
+  await rejected
+  run.stop()
+  assert.equal(image.closes, 1)
+})
+
+test('interrupted game export releases pending bitmaps without double closing shared images', async (t) => {
+  const { encodeGame } = await import('../src/runtime/package.js')
+  installGlobals(t, {
+    OffscreenCanvas: class {
+      getContext() {
+        return { drawImage() {} }
+      }
+      async convertToBlob() {
+        throw Error('PNG failed')
+      }
+    },
+  })
+  const closed = []
+  const a = { close: () => closed.push('a') }
+  const b = { close: () => closed.push('b') }
+  await assert.rejects(
+    encodeGame({
+      images: new Map([
+        ['first', a],
+        ['second', a],
+        ['last', b],
+      ]),
+    }),
+    /PNG failed/,
+  )
+  assert.deepEqual(closed, ['a', 'b'])
 })

@@ -74,6 +74,12 @@
           <path d="M8 3v18m8-18v18M3 8h18M3 16h18" />
         </svg>
       </button>
+      <button hidden id="script-trust" aria-label="Project trust" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3 4 6v5q0 6 8 10 8-4 8-10V6Z" />
+          <path class="check" d="m8 12 3 3 5-6" />
+        </svg>
+      </button>
       <button
         hidden
         id="controller"
@@ -151,6 +157,18 @@
         <dt>Shortcuts</dt>
         <dd>?</dd>
       </dl>
+    </dialog>
+    <dialog id="review" aria-labelledby="review-title">
+      <h2 id="review-title">Project trust · <strong></strong></h2>
+      <p>Trusted scripts can use WebGPU and the network. They can read, change or delete <b>all projects stored on this site</b>.</p>
+      <div role="group" aria-label="Active scripts"></div>
+      <p id="scope"></p>
+      <p id="trust-error" role="alert" hidden></p>
+      <form method="dialog">
+        <button autofocus>Close</button>
+        <button type="button" id="revoke">Revoke trust</button>
+        <button type="button" id="grant">Trust project</button>
+      </form>
     </dialog>
     <aside id="library" aria-labelledby="library-title" hidden>
       <div id="divider" role="separator" aria-label="Resize asset browser" aria-orientation="horizontal" tabindex="0"></div>

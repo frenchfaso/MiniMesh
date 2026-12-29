@@ -170,6 +170,10 @@ const { base, controllers } = catalog()
 const components = new Set([...base, ...controllers])
 // These are settings or formats, never standalone tuples.
 function relatedHelp(op) {
+  if (['trust', 'trusted', 'projectTrusted', 'sandbox', 'webgpu'].includes(op))
+    return 'mm_query {"op":"scripts"} for effective permissions. User controls project trust (scripts)'
+  if (op === 'async' || op === 'job')
+    return 'mm_exec or mm_export with "async":true, then mm_query {"op":"status"} (recovery)'
   if (op === 'js' || op === 'script') return 'mm_help {"topic":"scripts"}'
   if (op === 'behavior' || op === 'behaviour') return 'mm_help {"topic":"behaviors"}'
   if (formats.includes(op)) return 'mm_export {"format":"' + op + '"} (export)'

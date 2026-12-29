@@ -9,6 +9,13 @@ function attribute(a) {
 }
 const mapValues = (obj, fn) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, fn(v)]))
 
+// Project identity belongs to the editor only.
+function runtimeNode(node) {
+  if (!node?.behaviors) return node
+  const behaviors = node.behaviors.map(({ scope, ...binding }) => binding)
+  return { ...node, behaviors }
+}
+
 export async function compileGame(state, current, graph, view) {
   const meta = {
     geometries: {},
@@ -91,7 +98,7 @@ export async function compileGame(state, current, graph, view) {
     const def = state.active ? state.scenes.get(name) : state
     const model = name === state.active ? current : current.byDef.get(def)
     const nodes = new Map()
-    defs.set(name, { ...encode(model, def), nodes, modules: def.modules })
+    defs.set(name, { ...encode(model, def), nodes, modules: runtimeNode(def.modules) })
     for (const [key, node] of def.nodes ?? []) {
       const { terrain, ...components } = node.components
       if (terrain) {
@@ -99,7 +106,7 @@ export async function compileGame(state, current, graph, view) {
         for (const key of ['heightmap', 'splatmap'])
           if (terrain[key]?.startsWith('data:')) components.terrain[key] = 'embedded'
       }
-      nodes.set(key, { ...node, components })
+      nodes.set(key, { ...runtimeNode(node), components })
       if (node.source) visit(node.source)
       for (const rule of node.scatter?.values() ?? []) visit(rule.source)
     }
@@ -108,15 +115,23 @@ export async function compileGame(state, current, graph, view) {
   let land
   if (graph?.ground) {
     const { field, layers } = graph.ground.layer
+    const terrainImages = new Map()
     land = {
       field,
       layers: layers.map(({ meters, spec }) => {
-        const copy = { ...spec }
+        const { color, metalness, roughness, normalScale } = spec
+        const copy = { color, metalness, roughness, normalScale }
         for (const key of ['map', 'normalMap', 'metalnessMap', 'roughnessMap', 'aoMap']) {
           if (!spec[key]) continue
-          const id = 'land' + images.size
-          images.set(id, state.images.get(spec[key]))
-          copy[key] = id
+          // Keep the shared sampler for packed ORM, even across layers.
+          const image = state.images.get(spec[key])
+          if (!image) throw Error('Missing terrain bitmap for ' + key)
+          if (!terrainImages.has(image)) {
+            const id = 'land' + terrainImages.size
+            terrainImages.set(image, id)
+            images.set(id, image)
+          }
+          copy[key] = terrainImages.get(image)
         }
         return { meters, spec: copy }
       }),
@@ -124,14 +139,22 @@ export async function compileGame(state, current, graph, view) {
   }
   const environment = view.environment && texture(view.environment)
   const bitmaps = new Map()
-  for (const [id, source] of images) {
-    if (source?.data) continue
-    if (!bitmaps.has(source))
-      bitmaps.set(
-        source,
-        createImageBitmap(source, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
-      )
-    images.set(id, await bitmaps.get(source))
+  try {
+    for (const [id, source] of images) {
+      if (source?.data) continue
+      if (!bitmaps.has(source))
+        bitmaps.set(
+          source,
+          await createImageBitmap(source, {
+            premultiplyAlpha: 'none',
+            colorSpaceConversion: 'none',
+          }),
+        )
+      images.set(id, bitmaps.get(source))
+    }
+  } catch (error) {
+    for (const bitmap of bitmaps.values()) bitmap.close()
+    throw error
   }
   return {
     version: 1,

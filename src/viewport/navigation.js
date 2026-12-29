@@ -20,7 +20,7 @@ export function navigation(
     const { camera, el } = v
     const controls = new OrbitControls(camera, el)
     orbit.set(v, controls)
-    v.controls=controls
+    v.controls = controls
     controls.target = v.target
     controls.zoomToCursor = true
     controls.minDistance = 0.025
@@ -57,7 +57,9 @@ export function navigation(
       })
     }
     controls.addEventListener('change', invalidate)
-    el.addEventListener('dblclick', () => toggle(v))
+    el.addEventListener('dblclick', () => {
+      if (controls.enabled) toggle(v)
+    })
     const button = document.createElement('button')
     button.className = 'expand'
     button.innerHTML =
@@ -132,7 +134,7 @@ export function navigation(
   })
   // Pointer users keep Space for the viewport. Tab users can activate focused buttons.
   document.addEventListener('mousedown', (e) => {
-    if (e.target.closest('button') && !help.open) e.preventDefault()
+    if (e.target.closest('button') && !document.querySelector('dialog[open]')) e.preventDefault()
   })
   const directions = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
   window.addEventListener('keydown', (e) => {
@@ -147,7 +149,7 @@ export function navigation(
     )
       return
     const key = e.key.toLowerCase()
-    if (document.querySelector('#inspect')?.open) return
+    if (document.querySelector('#review[open], #inspect[open]')) return
     if (key === '?') {
       e.preventDefault()
       if (!e.repeat) help.open ? help.close() : help.showModal()

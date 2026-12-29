@@ -36,8 +36,9 @@ export function prepareSandbox() {
   })
 }
 
+const runtimeURL = './minimesh-runtime.js'
 async function load() {
-  const response = await fetch('./minimesh-runtime.js', { cache: 'no-cache' })
+  const response = await fetch(runtimeURL, { cache: 'no-cache' })
   if (!response.ok) throw Error('Cannot load MiniMesh Runtime')
   return response.text()
 }
@@ -57,20 +58,33 @@ function padState(pad) {
 export function launchGame(
   canvas,
   capture,
-  { options = {}, webgl = false, onLoad, onError = console.error, onTitle = () => {} } = {},
+  {
+    options = {},
+    mode = 'sandbox',
+    allowed,
+    webgl = false,
+    onLoad,
+    onError = console.error,
+    onTitle = () => {},
+  } = {},
 ) {
   if (typeof OffscreenCanvas === 'undefined') throw Error('Play requires OffscreenCanvas')
   const screen = canvas.getContext('bitmaprenderer')
   if (!screen) throw Error('Play requires ImageBitmap rendering')
-  prepareSandbox()
+  if (!['native', 'sandbox', 'trusted'].includes(mode)) throw Error('Invalid runtime mode')
+  const restricted = mode === 'sandbox'
+  if (restricted) prepareSandbox()
+  if (mode === 'native') allowed = new Set()
   onTitle('Starting Play…')
   const size = () =>
     [canvas.clientWidth, canvas.clientHeight].map((n) =>
       Math.max(1, Math.round(n * Math.min(2, devicePixelRatio))),
     )
   const { port1, port2 } = new MessageChannel(),
-    control = new MessageChannel()
-  let init,
+    control = restricted ? new MessageChannel() : null
+  let worker,
+    transfer,
+    init,
     phase = 'package'
   let pending = true,
     ready = false,
@@ -82,11 +96,18 @@ export function launchGame(
     drag = [0, 0],
     requests = new Map()
   let zoom = 0
+  function release() {
+    for (const item of transfer ?? []) item.close?.()
+    transfer = init = null
+  }
   function destroy() {
     clearTimeout(timer)
-    control.port1.postMessage('terminate')
-    control.port1.close()
+    release()
+    worker?.terminate()
+    control?.port1.postMessage('terminate')
+    control?.port1.close()
     port1.close()
+    port2.close()
   }
   function error(message) {
     if (stopped) return
@@ -98,7 +119,7 @@ export function launchGame(
     timer = setTimeout(() => error('Runtime timeout (' + phase + '). Play stopped.'), ms)
   }
   const current = {
-    info: { starting: true, time: 0 },
+    info: { starting: true, time: 0, mode },
     query(query) {
       if (stopped) return Promise.reject(Error('Play stopped'))
       return new Promise((resolve, reject) => {
@@ -133,7 +154,8 @@ export function launchGame(
       timer = setTimeout(destroy, 250)
     },
   }
-  control.port1.onmessage = (e) => error(e.data)
+  if (control) control.port1.onmessage = (e) => error(e.data)
+  port1.onmessageerror = () => error('Cannot read the runtime response')
   port1.onmessage = ({ data }) => {
     if (stopped) {
       data?.bitmap?.close()
@@ -166,7 +188,7 @@ export function launchGame(
       for (const [id, { query }] of requests) port1.postMessage({ id, query })
     }
     if (data?.info) {
-      current.info = data.info
+      current.info = { ...data.info, mode }
       onTitle(data.title)
     }
     pending = false
@@ -174,35 +196,43 @@ export function launchGame(
   }
   timeout(20000)
   Promise.all([
-    sandbox,
-    (sources ??= load()),
-    Promise.resolve().then(() => (typeof capture === 'function' ? capture() : capture)),
-  ])
-    .then(([frame, code, packet]) => {
+    restricted && sandbox,
+    restricted && (sources ??= load()),
+    Promise.resolve().then(async () => {
+      if (stopped && typeof capture === 'function') return
+      const packet = typeof capture === 'function' ? await capture() : capture
       capture = null
-      // A standalone game transfers its entire archive. Editor buffers
-      // belong to undo history, so only disposable bitmap copies move.
-      const transfer =
+      // Only bitmap copies move from the editor. Release them even if the
+      // parallel bundle fetch failed or Play stopped before the worker booted.
+      transfer =
         packet instanceof Uint8Array
           ? [packet.buffer]
           : [...new Set([...packet.images.values()].filter((i) => i instanceof ImageBitmap))]
-      if (stopped) {
-        for (const item of transfer) item.close?.()
-        return
-      }
+      if (stopped) release()
+      return packet
+    }),
+  ])
+    .then(([frame, code, packet]) => {
+      if (stopped) return
       onLoad?.()
       phase = 'worker'
       init = () => {
         try {
-          port1.postMessage({ packet, options, size: size(), webgl }, transfer)
+          port1.postMessage({ packet, options, allowed, size: size(), webgl }, transfer)
+          transfer = null
         } catch (e) {
           error(e.message)
         }
       }
-      frame.postMessage({ code }, '*', [control.port2, port2])
+      if (restricted) frame.postMessage({ code }, '*', [control.port2, port2])
+      else {
+        worker = new Worker(runtimeURL, { name: 'MiniMesh Runtime' })
+        worker.onerror = (event) => error(event.message || 'Runtime worker failed')
+        worker.postMessage(null, [port2])
+      }
     })
     .catch((e) => {
-      sources = null
+      if (restricted) sources = null
       error(e.message)
     })
 

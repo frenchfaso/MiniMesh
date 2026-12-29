@@ -1,6 +1,6 @@
-import { authorize } from '../runtime/permissions.js'
 import { keys } from '../animation/controller.js'
 import { activeGamepad } from './gamepads.js'
+import { scriptTrust } from './trust.js'
 
 export function createPlayMode({
   views,
@@ -16,6 +16,7 @@ export function createPlayMode({
   const toggle = document.querySelector('#controller')
   const label = document.querySelector('#playing')
   const help = document.querySelector('dialog')
+  const trust = scriptTrust(graph)
   const held = new Set(),
     taps = new Set()
   let previousStart = false,
@@ -44,14 +45,17 @@ export function createPlayMode({
     }
   }
 
+  function clearInput() {
+    held.clear()
+    taps.clear()
+    zoom = drag[0] = drag[1] = 0
+  }
   function exit() {
     if (!saved) return
     const leavingGym = saved.gym
     play.exit()
     if (views[0].controls) views[0].controls.enabled = true
-    held.clear()
-    taps.clear()
-    zoom = drag[0] = drag[1] = 0
+    clearInput()
     const previous = saved.layout
     saved = null
     toggle.setAttribute('aria-pressed', 'false')
@@ -73,12 +77,13 @@ export function createPlayMode({
 
   function start(options = true) {
     if (options === false) return exit()
+    if (trust?.dialog.open) throw Error('Close Project trust before Play')
     if (!options || (options !== true && (typeof options !== 'object' || Array.isArray(options))))
       throw Error('Expected controller options or boolean')
     const { allow, ...settings } = options
     const project = graph()
-    authorize(project?.scripts ?? [], allow)
-    play.start(settings)
+    play.start(settings, allow)
+    clearInput()
     if (views[0].controls) views[0].controls.enabled = false
     const gym = settings.player !== false && (settings.gym ?? (project ? !!project.course : true))
     scriptError = undefined
@@ -114,7 +119,13 @@ export function createPlayMode({
     const down = !!pad?.buttons[9]?.pressed
     const rising = down && !previousStart
     previousStart = down
-    if (rising && !help.open && !document.querySelector('#inspect')?.open && document.hasFocus())
+    if (
+      rising &&
+      !help.open &&
+      !trust?.dialog.open &&
+      !document.querySelector('#inspect')?.open &&
+      document.hasFocus()
+    )
       toggleMode()
   }
   // Wait for Start only while a supported pad and playable scene exist.
@@ -129,6 +140,7 @@ export function createPlayMode({
     })
   }
   function refresh() {
+    trust?.refresh()
     if (scriptError) label.hidden = true
     scriptError = undefined
     toggle.hidden = graph()
@@ -168,10 +180,8 @@ export function createPlayMode({
     watch()
     invalidate()
   })
-  window.addEventListener('blur', () => {
-    held.clear()
-    taps.clear()
-  })
+  window.addEventListener('blur', clearInput)
+  window.addEventListener('pagehide', exit)
   window.addEventListener('keyup', (e) => held.delete(e.code))
   window.addEventListener(
     'keydown',
@@ -179,6 +189,7 @@ export function createPlayMode({
       if (
         toggle.hidden ||
         help.open ||
+        trust?.dialog.open ||
         document.querySelector('#inspect')?.open ||
         e.defaultPrevented ||
         e.metaKey ||

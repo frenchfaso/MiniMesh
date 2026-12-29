@@ -363,6 +363,7 @@ export function createPlayback(stage, views, invalidate) {
     },
     query: (args) => controller.query(args),
     leave: () => controller?.exit(),
+    refresh: () => controller?.refresh(),
     install,
     command,
     info,

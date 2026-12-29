@@ -2,7 +2,7 @@ import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js'
 import { encodeGame } from '../runtime/package.js'
 
 // Keep all authored data out of HTML and the host's JS execution context.
-const page = `<!doctype html>
+const page = (scripted) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MiniMesh Game</title>
 <style>
@@ -14,30 +14,38 @@ button{color:inherit;background:#393453;border:1px solid #867caa;border-radius:1
 <canvas></canvas><main><button>Play</button><p></p></main>
 <script type="module">
 import {play} from './minimesh-player.js'
+// Use 'trusted' only for reviewed game code on a dedicated origin.
+const mode='${scripted ? 'sandbox' : 'native'}'
 const menu=document.querySelector('main')
 document.querySelector('button').onclick=()=>{
   menu.hidden=true
   play(document.querySelector('canvas'),message=>{
     menu.hidden=false
     document.querySelector('p').textContent=message
-  })
+  },{mode})
 }
 </script></html>`
 
+export const gameFiles = [
+  'minimesh-runtime.js',
+  'minimesh-player.js',
+  'LICENSE.txt',
+  'THREE-LICENSE.txt',
+  'FFLATE-LICENSE.txt',
+  'GAMEPAD-LICENSES.txt',
+]
+
 export async function gameArchive(packet) {
+  const hasJS = (owner) => owner?.behaviors?.some((b) => b.js)
+  const scripted = [...(packet.defs?.values() ?? [])].some(
+    (def) => hasJS(def.modules) || [...def.nodes.values()].some(hasJS),
+  )
   const files = {
-    'index.html': strToU8(page),
+    'index.html': strToU8(page(scripted)),
     'game.bin': [await encodeGame(packet), { level: 0 }],
   }
   await Promise.all(
-    [
-      'minimesh-runtime.js',
-      'minimesh-player.js',
-      'LICENSE.txt',
-      'THREE-LICENSE.txt',
-      'FFLATE-LICENSE.txt',
-      'GAMEPAD-LICENSES.txt',
-    ].map(async (name) => {
+    gameFiles.map(async (name) => {
       const response = await fetch('./' + name, { cache: 'no-cache' })
       if (!response.ok) throw Error('Missing game file ' + name)
       files[name] = new Uint8Array(await response.arrayBuffer())

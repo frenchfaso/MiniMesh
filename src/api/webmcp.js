@@ -77,7 +77,7 @@ async function exportFile(
   }
   if (custom && format === 'recipe')
     throw Error('Use asset to save optimization settings in a recipe')
-  if (compact && format !== 'recipe') throw Error('compact requires recipe')
+  if (compact !== undefined && format !== 'recipe') throw Error('compact requires recipe')
   const options = custom ? assetOptions({ triangles, lods, textures, density }) : undefined
   const output =
     format === 'recipe'
@@ -220,7 +220,7 @@ export function toolsFor(run, guide, save = download, painted) {
   return [
     tool(
       'mm_exec',
-      'Edit atomically. Fuse fields or model meshes, apply PBR textures, rig, animate, build terrain, link prefabs and JS behaviors. Run useProject/save/open/import/undo/redo alone. See mm_help topic mm_exec or techniques. Screenshot after edits.',
+      'Edit atomically. Fuse fields, edit meshes, apply PBR, rig, animate, build terrain, link prefabs and JS behaviors. Put frame last. Run useProject/save/open/import/undo/redo alone. See mm_help topic mm_exec or techniques. Screenshot after edits.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),

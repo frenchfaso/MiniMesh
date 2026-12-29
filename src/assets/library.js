@@ -46,12 +46,11 @@ export async function storeAssets(entries, replace = false, importing = false, i
     // The head and all name checks share one serializable transaction.
     // Allocate a revision per changed name, including multi-file imports.
     const previous = rows.map(({ meta }) => index.get(meta.name))
-    const scan =
-      replace || guarded || rows.some((r) => r.meta.references?.length) ? index.getAll() : null
+    const scan = rows.some((r) => r.meta.references?.length) ? index.getAll() : null
     const head = recipes.get(['revision'])
     head.onsuccess = () => {
       // Check the dependency graph under the same writer lock as the update.
-      if (scan && rows.some((r) => r.meta.references?.length)) {
+      if (scan) {
         const graph = new Map(scan.result.map((row) => [row.name, row.references]))
         for (const { meta } of rows) graph.set(meta.name, meta.references)
         for (const { meta } of rows) {
@@ -65,6 +64,7 @@ export async function storeAssets(entries, replace = false, importing = false, i
           }
         }
       }
+      const dropped = new Set()
       let rev = head.result ?? 0
       for (const [i, { meta, preview, payload }] of rows.entries()) {
         const old = previous[i].result
@@ -73,12 +73,15 @@ export async function storeAssets(entries, replace = false, importing = false, i
           meta.updated = old.updated
           continue
         }
-        if (guarded && (!old || (old.rev ?? 0) !== ifRev))
+        if (guarded && !old)
+          return abort(Error('Unknown asset @' + meta.name + '. Omit ifRev for the first save'))
+        if (guarded && (old.rev ?? 0) !== ifRev)
           return abort(
             Error('Stale asset ' + meta.name + '. Query assets @' + meta.name + ' and reconcile'),
           )
         if (old && !guarded && !replace)
           return abort(Error('Name in use: ' + meta.name + '. Choose another or check its rev'))
+        for (const key of old?.dependencies ?? []) if (!blobs.has(key)) dropped.add(key)
         meta.rev = ++rev
         meta.updated = Date.now()
         index.put({ ...meta, preview, dependencies: payload?.json ? payload.keys : [] }, meta.name)
@@ -87,14 +90,21 @@ export async function storeAssets(entries, replace = false, importing = false, i
       if (rev === (head.result ?? 0)) return
       recipes.put(rev, ['revision'])
       for (const [key, value] of blobs) recipes.put(value, ['blob', key])
-      if (scan) {
-        const old = new Set(),
-          live = new Set(blobs.keys())
-        for (const row of scan.result) {
-          const set = names.has(row.name) ? old : live
-          for (const key of row.dependencies ?? []) set.add(key)
+      // Avoid reading every preview for an ordinary edit. Only reclaim a
+      // removed file once no other asset references it, under this writer lock.
+      if (!dropped.size) return
+      function prune(catalog) {
+        for (const row of catalog) {
+          if (names.has(row.name)) continue
+          for (const key of row.dependencies ?? []) dropped.delete(key)
+          if (!dropped.size) return
         }
-        for (const key of old) if (!live.has(key)) recipes.delete(['blob', key])
+        for (const key of dropped) recipes.delete(['blob', key])
+      }
+      if (scan) prune(scan.result)
+      else {
+        const catalog = index.getAll()
+        catalog.onsuccess = () => prune(catalog.result)
       }
     }
     return () => rows.map(({ meta: { hash, ...m } }) => m)
@@ -104,7 +114,14 @@ async function externalize(data, blobs) {
   // Substitute each literal before serialization to avoid building a second
   // JSON string containing all model and image bytes.
   const refs = new Map()
+  let escaped = false
   const json = JSON.stringify(data, (_, v) => {
+    // User parameters can contain the same key as a blob reference. Escape
+    // these objects before substituting strings, including nested parameters.
+    if (v && typeof v === 'object' && Object.hasOwn(v, '__mm')) {
+      escaped = true
+      return { __mm: Object.entries(v) }
+    }
     if (typeof v !== 'string' || !v.startsWith('data:')) return v
     if (!refs.has(v)) refs.set(v, refs.size)
     return { __mm: refs.get(v) }
@@ -116,7 +133,7 @@ async function externalize(data, blobs) {
     blobs.set(key, literal)
     keys.push(key)
   }
-  return { keys, json }
+  return { keys, json, ...(escaped && { escaped }) }
 }
 export async function lookup(name) {
   name = nameOf(name)
@@ -139,7 +156,10 @@ export async function lookup(name) {
       values.every((v) => v !== undefined),
       'Missing library dependency',
     )
-    data = JSON.parse(raw.json, (_, v) => (Number.isInteger(v?.__mm) ? values[v.__mm] : v))
+    data = JSON.parse(raw.json, (_, v) => {
+      if (raw.escaped && Array.isArray(v?.__mm)) return Object.fromEntries(v.__mm)
+      return Number.isInteger(v?.__mm) && Object.keys(v).length === 1 ? values[v.__mm] : v
+    })
   }
   return { ...meta, kind: meta.kind ?? 'scene', hash: meta.hash ?? (await digest(data)), data }
 }
@@ -165,6 +185,12 @@ function describe(name, model) {
     parts: model.source ? 1 : model.items.length + (model.nodes?.size ?? 0),
   }
 }
+export function projectInfo(state, name) {
+  const info = describe(name, state)
+  if (state.active)
+    info.parts = [...state.scenes.values()].reduce((sum, def) => sum + describe('', def).parts, 0)
+  return { ...info, scene: state.active ?? null }
+}
 export function savedProject(state, name, preview) {
   check(state.recipe.length, 'Nothing to save')
   const links = new Map([...(state.links ?? [])].filter(([, link]) => link.project === project))
@@ -181,13 +207,8 @@ export function savedProject(state, name, preview) {
             : null
     if (source?.startsWith('@')) refs.add(source.slice(1))
   }
-  const parts = state.active
-    ? [...state.scenes.values()].reduce((sum, def) => sum + describe('', def).parts, 0)
-    : state.items.length
   return {
-    ...describe(name, state),
-    parts,
-    scene: state.active ?? null,
+    ...projectInfo(state, name),
     data,
     ...(refs.size && { references: [...refs] }),
     preview,

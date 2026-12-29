@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { strict as assert } from 'node:assert'
+import { gameFiles } from '../src/assets/game.js'
 
 // GitHub Pages serves the app below a project path. Absolute asset paths
 // would resolve against the account site and break the first page load.
@@ -12,15 +13,12 @@ for (const [, path] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
   assert.ok(read(path).length, 'Empty asset: ' + path)
 }
 for (const file of [
-  'LICENSE.txt',
-  'FFLATE-LICENSE.txt',
+  ...gameFiles.filter((file) => file.endsWith('.txt')),
   'FAST-PNG-LICENSE.txt',
   'IOBUFFER-LICENSE.txt',
   'XATLAS-LICENSE.txt',
   'XATLAS-NOTICE.txt',
   'BVH-LICENSE.txt',
-  'THREE-LICENSE.txt',
-  'GAMEPAD-LICENSES.txt',
   'MESHOPTIMIZER-LICENSE.txt',
   'minimesh.md',
 ])
@@ -29,7 +27,9 @@ assert.equal(
   read('minimesh.md'),
   readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8'),
 )
-for (const file of ['minimesh-runtime.js', 'minimesh-player.js']) {
+const player = await import(new URL('minimesh-player.js', root))
+for (const api of ['play', 'launchGame']) assert.equal(typeof player[api], 'function', api)
+for (const file of gameFiles.filter((name) => name.endsWith('.js'))) {
   const code = read(file)
   assert.ok(code.length, 'Empty runtime bundle')
   assert.doesNotMatch(code, /mm_query|mm_exec|indexedDB|mm:command|mm:ready/)

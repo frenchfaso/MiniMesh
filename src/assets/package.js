@@ -1,4 +1,4 @@
-import { isLevel } from '../scene/nodes.js'
+import { projectInfo } from './library.js'
 import { slots } from './resolve.js'
 import { check } from '../animation/schema.js'
 import { checkBatch, isDisplay } from '../api/commands.js'
@@ -101,10 +101,7 @@ export function importedRecipe(commands, name) {
     rows.map((_, i) => i),
   )
   return {
-    name,
-    kind: isLevel(state) ? 'scene' : 'model',
-    scene: state.active ?? null,
-    parts: state.items.length + (isLevel(state) ?? 0),
+    ...projectInfo(state, name),
     data: state.recipe,
   }
 }

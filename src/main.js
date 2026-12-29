@@ -1,5 +1,5 @@
 import { prepareSandbox } from './runtime/host.js'
-import { authored, inspectScripts } from './runtime/permissions.js'
+import { authored, hasTrust, inspectScripts, trustKey } from './runtime/permissions.js'
 import {
   assets as listAssets,
   readAsset,
@@ -191,6 +191,7 @@ function command(msg, assets) {
       ...gameAssets.summary(),
       ...history.counts(),
       project,
+      projectTrusted: hasTrust(),
       ...(linkError && state.links?.size && { linkError }),
       webmcp: webmcp?.api ?? null,
       ...(playback.animation && { clips: playback.animation.clips.size }),
@@ -292,7 +293,16 @@ function command(msg, assets) {
   }
   const batch = structuredClone(Array.isArray(op) ? msg : [msg])
   checkBatch(batch)
-  if (batch[0][0] === 'useProject') return useProject(batch[0][1], batch[0][2])
+  if (batch[0][0] === 'useProject') {
+    const previous = project
+    return useProject(batch[0][1], batch[0][2]).then((result) => {
+      if (previous !== project) {
+        playback.leave()
+        playback.refresh()
+      }
+      return result
+    })
+  }
   if (batch[0][0] === 'import')
     return import('./assets/import.js').then(async ({ importSelection }) =>
       importSelection(await selection(), batch[0][1] ?? false, modelThumbnail),
@@ -485,6 +495,11 @@ async function boot() {
       requestSync()
     }
   })
+  window.addEventListener('storage', (event) => {
+    if (project === null || (event.key !== null && event.key !== trustKey())) return
+    if (!hasTrust() && playback.info().controller?.mode === 'trusted') playback.leave()
+    playback.refresh()
+  })
   window.addEventListener('focus', requestSync)
   window.mm = dispatch
   webmcp = await registerWebMCP(dispatch, guide, window, painted)
@@ -504,6 +519,11 @@ async function boot() {
   hot.send('mm:ready', { id })
 }
 boot().catch((err) => {
-  document.title = 'MiniMesh · Renderer error'
+  document.title = 'MiniMesh · Startup error'
+  const message = document.querySelector('#playing')
+  message.textContent =
+    'MiniMesh could not start. ' + (err?.message || 'Check WebGPU or WebGL2 support.')
+  message.hidden = false
+  message.setAttribute('role', 'alert')
   console.error(err)
 })

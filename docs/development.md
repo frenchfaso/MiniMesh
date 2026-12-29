@@ -34,7 +34,13 @@ Test default Play and review any JS behaviors before distributing them. Use `mm_
 
 The exported page loads `minimesh-player.js`. For a custom page in the same folder, size a canvas with CSS and call `play(canvas, onExit)` from a user gesture. It returns a stop function. For custom input, `launchGame(canvas, bytes, {onError})` takes ownership of a Uint8Array containing game.bin. Call `run.tick(seconds, standardGamepad, keyboardCodes, [dragX, dragY], zoom)` once per animation frame. Drag is in radians. All arguments after seconds are optional. Inspect `run.info`, await `run.query(["components","player"])` or call `run.stop()`. Serve matching versions of both bundles and game.bin together.
 
-Editor Play and standalone games run the same `minimesh-runtime.js` worker. An opaque sandbox hosts each worker with network access blocked. The worker owns the active Three.js scene, controller, scripts, animation and OffscreenCanvas renderer. The host forwards input and presents transferred frames with one in flight. Shipping builds transfer the compressed game once. Editor Play skips compression, copies reachable buffers once and pauses editor rendering. Authoring data stays in memory so Esc and worker failures can restore the scene. The standalone build contains no editor, project database or WebMCP bridge. It requires OffscreenCanvas, ImageBitmap rendering and WebGPU or WebGL2.
+Editor Play and standalone games run the same `minimesh-runtime.js` worker. The editor picks the mode from the current project's active scripts. Built-in scenes use a same-origin worker (`native`) that rejects custom JS. By default, scripts run in an opaque sandbox with network access blocked. Use the shield beside Play to **Trust project** once. The decision is stored in this browser by project name and shared across tabs on the same origin and storage partition. It persists across reloads until **Revoke trust** or clearing site data. The unnamed library grant lasts only in this tab until reload.
+
+Trust covers all current and future project scripts, including edits by other agents and code you import. These scripts can access the network and read, change or delete every project's data on this origin. Use a separate restricted project for unfamiliar code. Changing libraries leaves open scripts attached to their original project. WebMCP can inspect permissions but cannot grant project trust. Restricted projects keep the per-source sandbox review flow.
+
+Standalone pages choose `native` for games without JS and `sandbox` for scripted games. To ship reviewed JS with WebGPU, host on a dedicated origin separate from the editor and set `const mode='trusted'` in the exported index.html. Custom hosts can pass `{mode}` to play as the third argument or to launchGame in its options. Both default to sandbox. Native and trusted workers try WebGPU with WebGL2 fallback. Check `run.info.mode` and `run.info.backend` after startup.
+
+The worker owns the active Three.js scene, controller, scripts, animation and OffscreenCanvas renderer. The host forwards input and presents transferred frames with one in flight. Shipping builds transfer the compressed game once. Editor Play skips compression, copies reachable buffers once and pauses editor rendering. Authoring data stays in memory so Esc and worker failures can restore the scene. The standalone build contains no editor, project database or WebMCP bridge. It requires OffscreenCanvas, ImageBitmap rendering and WebGPU or WebGL2.
 
 ## Play Mode
 
@@ -99,11 +105,24 @@ Use a **recipe** to keep the construction sequence as JSON. A recipe starts with
 - `./mm help` lists [guide topics](minimesh.md). Try `./mm help --search bend a tail` and `./mm help --commands edit get` for the same results as mm_help. Help works offline. Other CLI commands use a local Unix socket.
 - Keep generated assets and personal recipes in `outputs/` or `work/`. Both directories are ignored by Git.
 
+### Release checks
+
+After a clean `npm ci`, run the tests and build, then use `npm exec -- vite preview` to test the static site. Use a fresh project for these checks.
+
+1. In two tabs on the same origin, query `start` and follow the [parallel example](minimesh.md#team_example). Check the live draft in **B** and the saved revision in `tree.links`.
+2. Run Play on a terrain. Save a changed prefab in the second tab. The running game keeps its version. After **Esc**, check the new revision, save the level and reopen it.
+3. Check `playback` after startup. Try a native scene, the [script example](minimesh.md#scripts) without project trust, and the WebGL2 fallback. Stop and restart each. Check the console and the restored editor view.
+4. Export a game ZIP. Serve the extracted folder separately, press Play and return with **Esc**. Reopen an editable archive and compare scene counts. For character changes, load an exported animated GLB and check the clips.
+
 ## Layout
 
 - `src/api/` contains the command vocabulary and WebMCP tools.
 - `src/model/` owns geometry, materials, UVs, metrics and history.
 - `src/animation/` compiles rigs and clips, solves poses and bakes animation tracks.
+- `src/scene/` composes reusable scenes, nodes and behaviors.
+- `src/assets/` manages projects, imports, linked assets and game exports.
+- `src/terrain/` builds heightfields, surface layers and terrain queries.
+- `src/runtime/` runs the game in a worker for editor Play and standalone builds.
 - `src/viewport/` renders views and handles camera controls and references.
 - `src/main.js` dispatches commands from WebMCP, JavaScript and the development bridge.
 - `docs/minimesh.md` powers both in-app help and the hosted agent guide.

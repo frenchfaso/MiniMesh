@@ -102,3 +102,24 @@ test('WebMCP exposes project discovery without overloading projection or recipe 
   assert.match(help.execute({ topic: 'projects' }), /ifRev/)
   assert.match(help.execute({ commands: 'project' }), /textures/)
 })
+
+test('a draft label or opt-out belongs to the selected project in one tab', async () => {
+  const guide = readFileSync(new URL('../docs/minimesh.md', import.meta.url), 'utf8')
+  const [edit, , , , help] = toolsFor((msg) => msg, guide)
+  const commands = [['useProject', 'Valley', 'Props']]
+  assert.deepEqual(edit.execute({ commands }), commands)
+  assert.match(help.execute({ commands: 'useProject' }), /draftLabelOrFalse/)
+  assert.match(help.execute({ search: 'live drafts' }), /multi_agent/)
+  assert.deepEqual(await useProject('Valley', ' Props '), {
+    project: 'Valley',
+    rev: 0,
+    draftLabel: 'Props',
+  })
+  for (const invalid of ['', ' ', 'a'.repeat(41), 'a\nb', {}, true, null])
+    await assert.rejects(useProject('Other', invalid), /draft label/)
+  assert.equal(project, 'Valley')
+  await useProject('Valley', false)
+  assert.equal((await useProject('Valley')).draftLabel, false)
+  assert.deepEqual(await useProject('Mountain'), { project: 'Mountain', rev: 0 })
+  await useProject(null)
+})

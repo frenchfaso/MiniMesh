@@ -53,7 +53,7 @@ const groups = {
   ],
   export: ['asset optionsOrNull'],
   terrain: ['stamp node key specOrNull', 'scatter node key specOrNull'],
-  projects: ['useProject nameOrNull'],
+  projects: ['useProject nameOrNull draftLabelOrFalse?'],
   library: ['save name optionsOrReplace?', 'open name asScene? mode?', 'import replace?'],
   scenes: [
     'scene name',
@@ -61,9 +61,9 @@ const groups = {
     'instance scene id P? parent? options?',
     'override id patchOrNull',
     'node id parent? P?',
-    'add id component options?',
+    'add id componentOrBehavior options?',
     'on id event action',
-    'remove id component?',
+    'remove id componentOrBehavior?',
     'unload scene',
   ],
   ...animationGroups,
@@ -169,6 +169,7 @@ const { base, controllers } = catalog()
 const components = new Set([...base, ...controllers])
 // These are settings or formats, never standalone tuples.
 function relatedHelp(op) {
+  if (op === 'behavior' || op === 'behaviour') return 'mm_help {"topic":"behaviors"}'
   if (formats.includes(op)) return 'mm_export {"format":"' + op + '"} (export)'
   if (components.has(op)) return 'mm_query {"op":"nodes","id":"' + op + '"} (nodes)'
   if (terrainMaps.includes(op))
@@ -252,6 +253,12 @@ export function commandError(index, tuple, reason) {
   const op = tuple[0]
   const spec = specs.get(op)
   let topic = spec?.guide
+  if (
+    (op === 'save' && tuple[2]?.behavior !== undefined) ||
+    (['add', 'remove'].includes(op) &&
+      (typeof tuple[2] === 'string' ? tuple[2].startsWith('@') : tuple[2]?.link))
+  )
+    topic = 'behaviors'
   if (op === 'add' && tuple[2] === 'terrain')
     topic = terrainMaps.some((k) => tuple[3]?.[k] !== undefined) ? 'terrain_maps' : 'terrain'
   const hint = spec

@@ -28,6 +28,7 @@ export function attachLinks(state, links, compact = false) {
     if (links.has(name)) for (const id of links.get(name).scenes) visit(id)
     for (const node of state.scenes.get(name)?.nodes.values() ?? []) {
       if (node.source) visit(node.source)
+      for (const binding of node.behaviors ?? []) visited.add(binding.link)
       for (const rule of node.scatter?.values() ?? []) visit(rule.source)
     }
   }
@@ -65,13 +66,26 @@ export async function updatedLinks(state) {
   const links = new Map(state.links)
   const draft = { ...state, scenes: new Map(state.scenes), sheets: new Map(state.sheets) }
   for (const [id] of changes) drop(draft, links, id)
+  // Reapply only the affected bindings. The normal edit path revalidates
+  // local overrides and leaves the previous graph intact on any failure.
+  const edits = []
+  if (changes.some(([, link]) => link.behavior)) {
+    for (const [scene, def] of draft.scenes) {
+      const bindings = []
+      for (const node of def.nodes.values())
+        for (const b of node.behaviors ?? [])
+          if (!links.has(b.link)) bindings.push(['add', node.id, b.name, b.options])
+      if (bindings.length) edits.push(['scene', scene], ...bindings)
+    }
+    if (edits.length) edits.push(['scene', draft.active])
+  }
   const rows = await resolveAssets(
-    [],
+    edits,
     draft,
     undefined,
     undefined,
     links,
-    changes.map(([, link]) => link.name),
+    changes.filter(([, link]) => !link.behavior).map(([, link]) => link.name),
   )
   const next = editProject(
     draft,

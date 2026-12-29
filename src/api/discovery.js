@@ -8,7 +8,7 @@ export const tasks = [
   ['ik', 'ik pole', 'Pose a joint chain against a target', 'bend tail reach hand plant feet inverse kinematics'],
   ['mesh', 'mesh ex', 'Extrude a polygon face or region', 'extend extrusion cap box cylinder prism geometry'],
   ['subdivision', 'sub', 'Smooth a control cage with subdivision', 'organic curves subsurf catmull clark facets'],
-  ['hard_surface', 'bev', 'Round sharp edges with a bevel', 'chamfer corners casing helmet robot hard surface'],
+  ['hard_surface', 'bev', 'Round sharp edges with a bevel', 'chamfer corners casing helmet hard surface'],
   ['meta', 'sphere blend', 'Fuse organic shapes or cut recesses', 'smooth merge union subtract holes metaballs metameshes soft blobs'],
   ['meta', 'res freeze', 'Set field resolution or convert to an editable mesh', 'density detail polygons triangles metaballs'],
   ['profiles', 'loft ex', 'Shape a bottle, boot or tapered limb', 'section profile rings shin'],
@@ -17,7 +17,7 @@ export const tasks = [
   ['basics', 'list get', 'Find part IDs and inspect cage rows', 'select vertices edges faces indices coordinates topology'],
   ['stats', 'stats', 'Measure triangles, vertices and bounds', 'count dimensions size bounding box budget'],
   ['character', 'ref loft', 'Match an organic character to a sheet', 'creature animal silhouette anatomy reference'],
-  ['robot', 'mesh mirror', 'Make articulated shells in a T-pose', 'robot mechanical symmetry'],
+  ['robot', 'mesh mirror', 'Make articulated shells in a T-pose', 'robot mechanical symmetry modeling'],
   ['refs', 'ref fitrefs', 'Align reference images in orthographic views', 'trace bitmap sheet calibration blueprint opacity'],
   ['view', 'view camera frame', 'Frame the model and set the camera', 'orbit rotate perspective quad orthographic layout reset zoom pan'],
   ['view', 'light', 'Inspect reflections under studio lighting', 'hdr lights relight rotate environment shadows'],
@@ -39,20 +39,26 @@ export const tasks = [
   ['diagnostics', 'diagnostics fix', 'Detect and fix foot sliding or loop errors', 'feet skating slipping contacts penetration'],
   ['playback', 'play seek sheet', 'Preview a clip or motion sheet', 'animation samples frames scrub pause timeline'],
   ['scenes', 'instance override tree', 'Link a prefab or customize one copy', 'live sync refresh revision pinned frozen rotation scale visibility gpu batching'],
-  ['scenes', 'scene instance tree', 'Compose a level from reusable models', 'prefab scene graph hierarchy'],
-  ['nodes', 'nodes add components', 'Configure components and controller presets', 'defaults parameters first person third person fly car camera'],
-  ['controller', 'controller gamepads', 'Playtest movement in the gym', 'joystick controller gamepad input jump stairs traversal'],
+  ['scenes', 'scene instance tree', 'Compose a level from reusable models', 'prefab scene graph hierarchy design'],
+  ['nodes', 'nodes add components', 'Configure components and controller presets', 'defaults parameters first person third person fly car camera fps tps'],
+  ['behaviors', 'save add nodes', 'Compose reusable behaviors or extend a controller', 'behaviour custom preset fork logic signal trigger door switch interaction components'],
+  ['controller', 'controller gamepads', 'Playtest movement in the gym', 'play mode joystick controller gamepad input jump stairs traversal'],
   ['terrain', 'add stamp', 'Sculpt and paint terrain', 'landscape mountain smooth paths roads hills slopes'],
   ['terrain_maps', 'heightmap splatmap', 'Use elevation and surface masks', 'terrain landscape height map png import rgb zones image grayscale elevation'],
   ['terrain', 'scatter', 'Distribute vegetation on terrain', 'trees rocks grass forest foliage'],
   ['terrain', 'ground ray route', 'Check heights, collisions and reachable paths', 'walkable navigation raycast obstacles'],
-  ['projects', 'useProject projects assets', 'Share a project library across tabs', 'workspace team parallel agents collaboration sync changes revisions since conflicts'],
+  ['multi_agent', 'useProject save assets', 'Share assets across chats or subagents', 'multi agent multiagent subagent multiple live drafts previews gallery collaboration shared project parallel coordinator codex team handoff conflicts architecture'],
+  ['projects', 'useProject projects assets', 'Share a project library across tabs', 'new workspace team parallel agents collaborate collaboration shared level sync changes revisions since conflicts'],
   ['library', 'files import', 'Stage local files and import assets', 'load upload external images textures models glb obj fbx'],
   ['library', 'assets save open', 'Find, store or reopen local projects', 'library reuse persist search browser'],
+  ['export', 'minimesh recipe', 'Export an editable level or portable project', 'backup transfer download json archive world scene'],
+  ['export', 'glb gltf', 'Export an animated game model', 'download bake baking texture atlas animation'],
   ['export', 'asset lod', 'Optimize triangle budgets and preview levels', 'reduce count simplify decimate lods game low poly meshoptimizer'],
-  ['export', 'glb gltf', 'Export an animated game model', 'download bake texture atlas animation'],
-  ['export', 'minimesh recipe', 'Save an editable project or portable archive', 'backup transfer download json export'],
   ['recovery', 'undo redo', 'Recover a previous edit', 'revert rollback history timeout error failed'],
+  ['start', 'start', 'See all tools and features', 'capabilities overview map discovery available list'],
+  ['workflows', 'workflows', 'Choose guides for a task', 'examples workflow walkthrough use cases tutorial getting started'],
+  ['examples', 'mesh sphere', 'Try runnable modeling examples', 'example modeling tutorial mixed'],
+  ['team_example', 'useProject instance override', 'Try a shared level in three tabs', 'multi agent subagents multiagent team chats example tutorial handoff prompts walkthrough'],
   ['fallback', 'status', 'Connect through JS or the local CLI', 'offline javascript socket missing tools'],
 ]
 
@@ -76,11 +82,11 @@ export const defaults = {
   layer: 'full surface',
   project: 'center, longest dimension',
   atlas: 'whole image',
-  useProject: 'select or create library, null for default. Keeps open scene',
-  save: 'new name, {ifRev} to update',
+  useProject: 'named library shares draft previews by tab. Label optional, false hides drafts. Keeps open scene',
+  save: 'new name, {ifRev} to update, {behavior:{base:...}} for logic (behaviors)',
   open: 'replace open scenes',
   import: 'replace=false',
-  add: 'query nodes by type for defaults',
+  add: 'query nodes by type or @behavior for defaults and overrides (behaviors)',
   node: 'root P=0',
   instance: 'P=0 root, @asset live by default. {live:false} pins',
   override: 'local {p,r,s,visible}. null resets',
@@ -123,7 +129,7 @@ export const readDefaults = {
   rig: 'whole rig',
   pose: 'all controls, live or clip time=0',
   diagnostics: 'floor=0 threshold=0.025 samples=60',
-  nodes: 'catalog',
+  nodes: 'catalog, id=type or @behavior for defaults',
   tree: 'whole scene',
   terrain: 'summary',
   assets: 'all kinds offset=0 or since=rev',
@@ -131,13 +137,13 @@ export const readDefaults = {
 }
 
 const skip = new Set(
-  'a an the i my how do can to on of in by use with for from and or is it make create want need'.split(
+  'a an the i my how do can to on of in by use with for from and or is it make create build want need'.split(
     ' ',
   ),
 )
 function words(text) {
   return new Set(
-    (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    (text.toLowerCase().match(/mm_[a-z]+|[a-z0-9]+/g) ?? [])
       .filter((w) => !skip.has(w))
       .map((w) => (w === 'vertices' ? 'vertex' : w.replace(/([^s])s$/, '$1'))),
   )
@@ -154,6 +160,8 @@ export function searchIndex(sections) {
   const guides = [...sections].map(([topic, text]) => [topic, words(text.split('Related ·')[0])])
   return (text) => {
     const terms = [...words(text)]
+    const tool = terms.find((term) => term.startsWith('mm_') && sections.has(term))
+    if (tool) return tool + ' — Tool examples (' + tool + ')'
     const score = (set) => terms.filter((word) => set.has(word)).length
     const hits = entries
       .map(({ terms, line }) => ({ line, score: score(terms) }))

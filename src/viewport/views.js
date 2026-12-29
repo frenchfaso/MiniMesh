@@ -325,31 +325,49 @@ export function materialThumbnail(properties, images) {
     geometry.dispose()
   }
 }
-export function modelThumbnail(model) {
-  const preview = new T.Scene(),
-    camera = new T.PerspectiveCamera(36, 5 / 3, 0.001, 10000)
-  const { center, radius } = new T.Box3()
-    .setFromObject(model, true)
-    .getBoundingSphere(new T.Sphere())
+// A separate camera on the existing renderer. Never reparent the editor world
+// or modify any of the four view cameras to produce a library preview.
+export function orbitPreview(model = world) {
+  const preview = model === world ? scene : new T.Scene()
+  if (preview !== scene) {
+    preview.add(model, sun.clone(), rim.clone(), sky.clone())
+    preview.environment = scene.environment
+    preview.environmentIntensity = 0.45
+  }
+  const camera = new T.PerspectiveCamera(36, 5 / 3, 0.001, 10000)
+  const { center, radius } = new T.Box3().setFromObject(model).getBoundingSphere(new T.Sphere())
   const distance = Math.max(0.01, radius) * 3.35
   camera.near = distance / 100
   camera.far = distance * 10
   camera.updateProjectionMatrix()
-  camera.position.set(1, 0.65, 1.4).setLength(distance).add(center)
-  camera.lookAt(center)
-  preview.add(model, sun.clone(), rim.clone(), sky.clone())
-  preview.environment = scene.environment
-  preview.environmentIntensity = 0.45
-  const side = Math.min(360, stageWidth, (stageHeight * 5) / 3)
+  return ([yaw, pitch, zoom] = [0.62, 0.36, 1], width = 360) => {
+    camera.position
+      .setFromSphericalCoords(
+        distance / T.MathUtils.clamp(zoom, 0.35, 3),
+        Math.PI / 2 - T.MathUtils.clamp(pitch, -1.55, 1.55),
+        yaw,
+      )
+      .add(center)
+    camera.lookAt(center)
+    const side = Math.min(width, stageWidth, (stageHeight * 5) / 3)
+    if (!side) return null
+    try {
+      renderer.setScissorTest(false)
+      renderer.clear()
+      renderer.setViewport(0, 0, side, side * 0.6)
+      renderer.render(preview, camera)
+      return copyView(0, 0, side, side * 0.6, width)
+    } finally {
+      render()
+    }
+  }
+}
+
+export function modelThumbnail(model) {
   try {
-    renderer.setScissorTest(false)
-    renderer.clear()
-    renderer.setViewport(0, 0, side, side * 0.6)
-    renderer.render(preview, camera)
-    return copyView(0, 0, side, side * 0.6)
+    return orbitPreview(model)()
   } finally {
-    preview.remove(model)
-    render()
+    model.removeFromParent()
   }
 }
 export function thumbnail() {
@@ -359,11 +377,11 @@ export function thumbnail() {
   if (!v?.w || !v.h) return null
   return copyView(v.el.offsetLeft, v.el.offsetTop, v.w, v.h)
 }
-function copyView(x, y, w, h) {
+function copyView(x, y, w, h, width = 360) {
   const c = document.createElement('canvas'),
     ratio = renderer.getPixelRatio()
-  c.width = 360
-  c.height = 216
+  c.width = width
+  c.height = width * 0.6
   const ctx = c.getContext('2d')
   ctx.fillStyle = '#1b1c25'
   ctx.fillRect(0, 0, c.width, c.height)

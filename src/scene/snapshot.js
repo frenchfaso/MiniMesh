@@ -89,7 +89,9 @@ export function snapshot(state, links) {
           : ['node', n.id, n.parent, n.p],
       )
       if (n.override) rows.push(['override', n.id, n.override])
-      for (const [type, opts] of Object.entries(n.components)) rows.push(['add', n.id, type, opts])
+      const bound = new Set(n.behaviors?.filter((b) => links?.has(b.link)).flatMap((b) => b.keys))
+      for (const [type, opts] of Object.entries(n.components))
+        if (!bound.has(type)) rows.push(['add', n.id, type, opts])
       for (const op of ['stamp', 'scatter'])
         for (const [key, spec] of n[op] ?? [])
           rows.push([
@@ -99,8 +101,17 @@ export function snapshot(state, links) {
             op === 'scatter' ? { ...spec, source: source(spec.source) } : spec,
           ])
     }
-    for (const n of model.nodes?.values() ?? [])
-      for (const signal of n.signals) rows.push(['on', n.id, ...signal])
+    // Declare targets before bindings. Keep local actions in their original order.
+    for (const n of model.nodes?.values() ?? []) {
+      const bound = n.behaviors?.filter((b) => links?.has(b.link)) ?? []
+      const emit = (b) => rows.push(['add', n.id, b.name, b.options])
+      for (const b of bound) if (!b.signals.length) emit(b)
+      for (const signal of n.signals) {
+        const owner = bound.find((b) => b.signals.includes(signal))
+        if (!owner) rows.push(['on', n.id, ...signal])
+        else if (owner.signals[0] === signal) emit(owner)
+      }
+    }
   }
   if (state.active) {
     // Declare all definitions first, including forward references.

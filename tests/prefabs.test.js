@@ -1,10 +1,18 @@
 import 'fake-indexeddb/auto'
+import { catalog } from '../src/scene/nodes.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three'
 import { checkBatch } from '../src/api/commands.js'
 import { useProject } from '../src/assets/projects.js'
-import { storeAssets, savedProject, readAsset, lookup } from '../src/assets/library.js'
+import {
+  savedBehavior,
+  inspectBehavior,
+  storeAssets,
+  savedProject,
+  readAsset,
+  lookup,
+} from '../src/assets/library.js'
 import { attachLinks, updatedLinks, linkInfo } from '../src/assets/links.js'
 import { resolveAssets } from '../src/assets/resolve.js'
 import { importedRecipe } from '../src/assets/package.js'
@@ -208,4 +216,224 @@ test('a pinned nested prefab takes the child revision at placement time', async 
   assert.equal(size('before'), 1)
   assert.equal(size('after'), 3)
   assert.equal(b.links, undefined)
+})
+
+test('a scene can publish a reusable controller without any geometry', async () => {
+  await useProject('Controllers')
+  const source = await edit([
+    ['scene', 'Scout'],
+    ['node', 'body'],
+    ['add', 'body', 'firstPerson', { eyes: { fov: 80 } }],
+  ])
+  const rev = await save('Scout', source)
+  const scene = await edit([
+    ['scene', 'Valley'],
+    ['instance', '@Scout', 'visitor'],
+  ])
+  const graph = instantiate(scene, () => null)
+  assert.equal(graph.controls, 'firstPerson')
+  assert.equal(graph.config.eyes.fov, 80)
+  await save('Scout', await edit([['add', 'body', 'eyes', { fov: 85 }]], source), rev)
+  const refreshed = instantiate(await updatedLinks(scene), () => null)
+  assert.equal(refreshed.config.eyes.fov, 85)
+  assert.equal(graph.config.eyes.fov, 80)
+})
+
+const saveBehavior = async (name, spec, rev) =>
+  (await storeAssets([await savedBehavior(name, spec)], false, false, rev))[0].rev
+
+test('linked behaviors refresh with local overrides, survive save and freeze for export', async () => {
+  await useProject('Behavior-test')
+  const spec = { base: 'firstPerson', motor: { jump: 4 }, eyes: { fov: 70 } }
+  const rev = await saveBehavior('Scout', spec)
+  const info = await inspectBehavior('@Scout')
+  assert.equal(info.rev, rev)
+  assert.equal(info.defaults.motor.jump, 4)
+  assert.equal(info.defaults.eyes.fov, 70)
+  const scene = await edit([
+    ['scene', 'Level'],
+    ['node', 'p'],
+    ['add', 'p', '@Scout', { fov: 85, speed: 6 }],
+  ])
+  const config = (s) => instantiate(s, () => null).config
+  const verify = (s, jump) => {
+    const parts = config(s)
+    assert.equal(parts.motor.jump, jump)
+    assert.equal(parts.eyes.fov, 85)
+    assert.equal(parts.animator.speed, 6)
+  }
+  verify(scene, 4)
+  await save('Level', scene)
+  const pinned = await edit([
+    ['scene', 'Game'],
+    ['instance', '@Level', 'p', null, null, { live: false }],
+  ])
+  const nest = await edit([
+    ['scene', 'Game'],
+    ['instance', '@Level', 'p'],
+  ])
+  assert.equal(nest.links.size, 2)
+  assert.equal(pinned.links, undefined)
+  const archived = importedRecipe(snapshot(scene), 'Offline')
+  assert.ok(!JSON.stringify(scene.recipe).includes('@Scout'))
+  assert.ok((await lookup('Level')).data.some((row) => row[2] === '@Scout'))
+  const nextRev = await saveBehavior('Scout', { base: '@Scout', motor: { jump: 5 } }, rev)
+  for (const s of [await updatedLinks(scene), await updatedLinks(nest), await reopen('Level')]) {
+    verify(s, 5)
+    assert.equal(await updatedLinks(s), undefined)
+  }
+  for (const s of [pinned, scene, await edit(archived.data), await edit(scene.recipe)]) verify(s, 4)
+  await saveBehavior('Scout', { trigger: {} }, nextRev)
+  await assert.rejects(updatedLinks(scene), /option/)
+  verify(scene, 4)
+  await useProject('Unrelated')
+  assert.equal(await updatedLinks(scene), undefined)
+  await save('Copy', scene)
+  verify(await reopen('Copy'), 4)
+})
+
+test('custom signals stay local to each instance and refresh without duplicate handlers', async () => {
+  await useProject('Behavior-signals')
+  const make = (distance) => ({
+    trigger: { radius: 2 },
+    on: [
+      ['enter', ['move', '$target', [0, distance, 0]]],
+      ['exit', ['move', '$target', [0, -distance, 0]]],
+    ],
+  })
+  const rev = await saveBehavior('Lift', make(2))
+  const rows = [
+    ['scene', 'Gate'],
+    ['node', 'door'],
+    ['node', 'zone'],
+    ['add', 'zone', '@Lift', { target: 'door', radius: 1 }],
+  ]
+  const source = await edit(rows)
+  await save('Gate', source)
+  const world = await edit([
+    ['scene', 'World'],
+    ['instance', '@Gate', 'a'],
+    ['instance', '@Gate', 'b', [10, 0, 0]],
+  ])
+  const changed = await saveBehavior('Lift', make(3), rev)
+  const live = await updatedLinks(world)
+  assert.ok(linkInfo(live).links.some(([, name, r]) => name === '@Lift' && r === changed))
+  for (const s of [live, await edit(snapshot(live))]) {
+    const graph = instantiate(s, () => null)
+    graph.update(new Vector3(0, 0, 0))
+    assert.deepEqual(graph.components('a/door').p, [0, 3, 0])
+    assert.deepEqual(graph.components('b/door').p, [0, 0, 0])
+    graph.update(new Vector3(1.5, 0, 0))
+    assert.deepEqual(graph.components('a/door').p, [0, 0, 0])
+    assert.equal(graph.components('a/zone').on.length, 2)
+  }
+  const removed = await edit([['remove', 'zone', '@Lift']], source)
+  assert.equal(removed.links.size, 0)
+  assert.deepEqual(removed.nodes.get('zone').signals, [])
+  const detached = await edit([['add', 'zone', 'trigger', { radius: 3 }]], source)
+  assert.equal(detached.links.size, 0)
+  assert.equal(detached.nodes.get('zone').signals.length, 2)
+  const gone = await edit([['remove', 'door']], source)
+  assert.equal(gone.links.size, 0)
+  assert.deepEqual(gone.nodes.get('zone').signals, [])
+  await assert.rejects(edit([...rows.slice(0, -1), ['add', 'zone', '@Lift']]), /target/)
+  await assert.rejects(
+    edit([...rows.slice(0, -1), ['add', 'zone', '@Lift', { target: 'door', live: 2 }]]),
+    /boolean/,
+  )
+})
+
+test('behavior forks are independent, typed and replaceable', async () => {
+  await useProject('Behavior-fork')
+  const rev = await saveBehavior('Base', { base: 'thirdPerson', motor: { jump: 4, turn: 25 } })
+  await saveBehavior('Fork', { base: '@Base', orbit: null, eyes: { fov: 66 }, motor: { jump: 6 } })
+  await saveBehavior('Base', { base: 'car' }, rev)
+  const graph = instantiate(
+    await edit([
+      ['scene', 'Level'],
+      ['node', 'hero'],
+      ['add', 'hero', '@Fork'],
+    ]),
+    () => null,
+  )
+  assert.equal(graph.controls, 'firstPerson')
+  assert.equal(graph.config.motor.turn, 25)
+  assert.equal(graph.config.motor.jump, 6)
+  assert.equal(graph.config.eyes.fov, 66)
+  for (const bad of [
+    {},
+    { base: 'missing' },
+    { base: '@missing' },
+    { script: {} },
+    { motor: { jump: 0 } },
+    { base: 'car', flight: {} },
+    { trigger: {}, on: [['enter', ['eval', '$self', 1]]] },
+  ])
+    await assert.rejects(saveBehavior('Invalid', bad))
+  const state = await edit([
+    ['scene', 'World'],
+    ['node', 'hero'],
+    ['add', 'hero', '@Base', { live: false, speed: 30 }],
+  ])
+  assert.equal(state.links, undefined)
+  assert.equal(state.nodes.get('hero').components.drive.speed, 30)
+  const swap = await edit(
+    [
+      ['add', 'hero', '@Fork'],
+      ['add', 'hero', 'fly', { speed: 10 }],
+    ],
+    state,
+  )
+  assert.equal(swap.links.size, 0)
+  assert.deepEqual(Object.keys(swap.nodes.get('hero').components), ['input', 'flight', 'orbit'])
+  assert.throws(
+    () =>
+      importedRecipe(
+        [
+          ['scene', 'World'],
+          ['node', 'hero'],
+          ['add', 'hero', '@Base'],
+        ],
+        'Archive',
+      ),
+    /Embed/,
+  )
+})
+
+test('every built-in controller is a forkable behavior with the same base defaults', async () => {
+  await useProject('Behavior-presets')
+  for (const preset of catalog().controllers) {
+    const { defaults, extend } = catalog(preset)
+    await saveBehavior(preset, extend[2].behavior)
+    assert.deepEqual((await inspectBehavior('@' + preset)).defaults, defaults)
+    const s = await edit([
+      ['scene', 'Game'],
+      ['node', 'player'],
+      ['add', 'player', '@' + preset, { speed: 7 }],
+    ])
+    const parts = s.nodes.get('player').components
+    assert.deepEqual(Object.keys(parts), Object.keys(defaults))
+    assert.equal((parts.animator ?? parts.drive ?? parts.flight).speed, 7)
+  }
+  await assert.rejects(
+    edit([
+      ['scene', 'Game'],
+      ['node', 'player'],
+      ['add', 'player', '@firstPerson', { step: 0.2 }],
+    ]),
+    /ambiguous/,
+  )
+})
+test('new shared components cannot clobber local settings on refresh', async () => {
+  await useProject('Behavior-conflict')
+  const rev = await saveBehavior('Zone', { trigger: {} })
+  const s = await edit([
+    ['scene', 'Game'],
+    ['node', 'zone'],
+    ['add', 'zone', '@Zone'],
+    ['add', 'zone', 'collider', { box: [2, 2, 2] }],
+  ])
+  await saveBehavior('Zone', { base: '@Zone', collider: { box: [1, 1, 1] } }, rev)
+  await assert.rejects(updatedLinks(s), /conflicts with local collider/)
+  assert.deepEqual(s.nodes.get('zone').components.collider.box, [2, 2, 2])
 })

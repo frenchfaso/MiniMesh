@@ -195,9 +195,11 @@ test('agent tools expose transfer, typed search and portable export without a fi
 })
 test('the gallery has search and previews only', () => {
   const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8')
-    .split('<dialog id="library"')[1]
-    .split('</dialog>')[0]
+    .split('<aside id="library"')[1]
+    .split('</aside>')[0]
   assert.match(html, /type="search"/)
+  assert.match(html, /role="separator"/)
+  assert.match(html, /value="draft">Live drafts/)
   assert.match(html, /select aria-label="Asset type"/)
   assert.doesNotMatch(html, /Save|Import|<form|type="file"/)
 })

@@ -84,6 +84,7 @@ export function importedRecipe(commands, name) {
       )
       return value
     }
+    if (row[0] === 'add') local(row[2])
     if (['mat', 'retarget'].includes(row[0])) local(row[row[0] === 'mat' ? 2 : 1])
     slots(row, local, local, (path) => {
       check(

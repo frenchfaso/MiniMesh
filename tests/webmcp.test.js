@@ -220,10 +220,19 @@ test('start reads a scene snapshot once and maps the command vocabulary to usabl
   assert.deepEqual(focused, { ...start, guide: await q.execute({ op: 'help', topic: 'mesh' }) })
   assert.equal(start.undo, 3)
   assert.equal(start.guide, await q.execute({ op: 'help' }))
-  assert.ok(start.guide.length < 1900)
+  assert.ok(start.guide.length < 2100)
   const map = start.guide.split('**First pass**')[0]
   const topics = tools().mm_help.inputSchema.properties.topic.enum
-  const rows = map.match(/```text\n([\s\S]+?)\n```/)[1].split('\n')
+  const [overview, commandsMap] = [...map.matchAll(/```text\n([\s\S]+?)\n```/g)].map((m) => m[1])
+  assert.deepEqual(
+    overview
+      .split('\n')
+      .map((line) => line.split(' ')[0])
+      .sort(),
+    Object.keys(tools()).sort(),
+  )
+  for (const topic of topics) assert.match(map, new RegExp('\\b' + topic + '\\b'))
+  const rows = commandsMap.split('\n')
   assert.ok(rows.length >= 20)
   for (const row of rows) {
     const topic = row.split(' ')[0]
@@ -630,6 +639,68 @@ test('mm_help reads the manual without touching the scene and all related topics
   assert.match(h.execute({ commands: 'glb' }), /mm_export/)
 })
 
+test('each registered tool leads to focused examples that pass its own WebMCP entry point', async () => {
+  const saved = []
+  const api = tools(
+    (input) => {
+      if (input[0] === 'file') return { data: new ArrayBuffer(4) }
+      if (input === 'recipe' || input[0] === 'recipe') return [['clear']]
+      if (['mesh', 'sphere'].includes(input[0]?.[0])) {
+        const edits = input.filter(([op]) => op !== 'frame')
+        return editProject(
+          createHistory(() => 0).state,
+          edits,
+          edits.map((_, i) => i),
+        )
+      }
+      return {}
+    },
+    (name) => saved.push(name),
+  )
+  const help = api.mm_help.execute
+  for (const [name, tool] of Object.entries(api)) {
+    assert.match(tool.description, new RegExp(name))
+    const body = help({ topic: name })
+    assert.ok(body.length < 1000)
+    assert.ok(help({ search: name + ' examples' }).endsWith('(' + name + ')'))
+    const calls = [...body.matchAll(/`(mm_\w+)\((\{.*?\})\)`/g)]
+    assert.ok(calls.length >= 3, name)
+    for (const [, exampleTool, json] of calls) {
+      assert.equal(exampleTool, name)
+      await tool.execute(JSON.parse(json))
+    }
+  }
+  assert.deepEqual(saved, ['Gate.glb', 'MiniMesh.glb', 'Park.minimesh', 'MiniMesh.json'])
+})
+
+test('multi-agent discovery separates shared state from an optional example', async () => {
+  const api = tools(() => ({}))
+  const help = api.mm_help.execute
+  for (const [topic, searches] of [
+    [
+      'multi_agent',
+      ['parallel chats', 'subagents', 'multi-agent workflow', 'shared project architecture'],
+    ],
+    ['team_example', ['team example', 'multi-agent prompts']],
+    ['projects', ['new project', 'share assets across tabs']],
+  ]) {
+    for (const search of searches)
+      assert.ok(
+        help({ search })
+          .split('\n')[0]
+          .endsWith('(' + topic + ')'),
+        search,
+      )
+  }
+  const concepts = help({ topic: 'multi_agent' })
+  for (const term of ['storage partition', 'ifRev', 'tree.links', 'team_example'])
+    assert.ok(concepts.includes(term))
+  const example = help({ topic: 'team_example' })
+  const calls = [...example.matchAll(/^(mm_\w+)\((.+)\)$/gm)]
+  assert.ok(calls.length >= 15)
+  for (const [, name, json] of calls) await api[name].execute(JSON.parse(json))
+})
+
 test('mm_help ranks real agent goals with bounded follow-ups', () => {
   const h = tools().mm_help.execute
   for (const [topic, commands] of tasks) {
@@ -648,6 +719,16 @@ test('mm_help ranks real agent goals with bounded follow-ups', () => {
     ['loft', 'edit', 'skin', 'ik'],
   )
   for (const [search, first] of [
+    ['feature overview', 'start'],
+    ['example workflows', 'workflows'],
+    ['build a robot', 'mesh'],
+    ['level design', 'scene'],
+    ['collaborate on a level', 'useProject'],
+    ['live prefab', 'instance'],
+    ['fps controller', 'nodes'],
+    ['play mode', 'controller'],
+    ['texture baking', 'glb'],
+    ['export a level', 'minimesh'],
     ['smooth organic shape', 'sphere'],
     ['sculpt a nose with proportional falloff', 'edit'],
     ['import a grayscale terrain height map', 'heightmap'],
@@ -694,4 +775,18 @@ test('mm_help rejects ambiguous and malformed requests with actionable hints', (
     /1–12/,
   )
   assert.throws(() => h({ topic: 'foo' }), /Unknown topic/)
+})
+
+test('behavior discovery reaches saved logic through the same five WebMCP tools', async () => {
+  const api = tools((msg) => msg)
+  const help = api.mm_help.execute
+  assert.ok(api.mm_query.inputSchema.properties.kind.enum.includes('behavior'))
+  assert.match(help({ search: 'extend a controller' }), /\(behaviors\)/)
+  assert.match(help({ commands: 'behavior' }), /behaviors/)
+  assert.match(help({ commands: 'add save nodes' }), /@behavior/)
+  assert.match(help({}), /behaviors save add/)
+  const examples = [...help({ topic: 'behaviors' }).matchAll(/^(mm_\w+)\((.+)\)$/gm)]
+  assert.equal(examples.length, 5)
+  for (const [, name, body] of examples) await api[name].execute(JSON.parse(body))
+  assert.deepEqual(await api.mm_query.execute({ op: 'nodes', id: '@Lift' }), ['nodes', '@Lift'])
 })

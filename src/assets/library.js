@@ -1,10 +1,11 @@
 import { identifier, check } from '../animation/schema.js'
 import { cellPath } from '../surface/sheets.js'
 import { project, transaction } from './projects.js'
+import { behaviorInfo, defineBehavior } from '../scene/behaviors.js'
 import { snapshot } from '../scene/snapshot.js'
 import { maps } from '../model/materials.js'
 
-export const kinds = ['scene', 'model', 'texture', 'material', 'animation']
+export const kinds = ['scene', 'model', 'texture', 'material', 'animation', 'behavior']
 function nameOf(name) {
   check(
     typeof name === 'string' && name.trim() && name.length <= 64 && !name.trim().startsWith('@'),
@@ -141,6 +142,21 @@ export async function lookup(name) {
   }
   return { ...meta, kind: meta.kind ?? 'scene', hash: meta.hash ?? (await digest(data)), data }
 }
+async function readBehavior(id) {
+  const item = await lookup(id.slice(1))
+  check(item.kind === 'behavior', 'Expected behavior for ' + id)
+  return item
+}
+export async function inspectBehavior(id) {
+  return behaviorInfo(id, await readBehavior(id))
+}
+export async function savedBehavior(name, spec) {
+  const base = spec?.base
+  const parent = typeof base === 'string' && base.startsWith('@') ? await readBehavior(base) : null
+  const data = defineBehavior(spec, parent?.data)
+  const components = Object.keys(data).filter((key) => key !== 'on')
+  return { name, kind: 'behavior', components, data }
+}
 function describe(name, model) {
   return {
     name,
@@ -154,7 +170,14 @@ export function savedProject(state, name, preview) {
   const data = state.links?.size ? snapshot(state, links).slice(1) : state.recipe
   const refs = new Set()
   for (const row of data) {
-    const source = row[0] === 'instance' ? row[1] : row[0] === 'scatter' ? row[3]?.source : null
+    const source =
+      row[0] === 'instance'
+        ? row[1]
+        : row[0] === 'scatter'
+          ? row[3]?.source
+          : row[0] === 'add'
+            ? row[2]
+            : null
     if (source?.startsWith('@')) refs.add(source.slice(1))
   }
   const parts = state.active
@@ -224,6 +247,15 @@ export function assetFilter(search, kind) {
   const part = search.trim().toLowerCase().replace(/^@/, '')
   return (row) => (!kind || row.kind === kind) && row.name.toLowerCase().includes(part)
 }
+export function localAssets(state, saved) {
+  // The library record represents a pinned source. Internal scene IDs
+  // remain available through tree when editing an instance.
+  const sources = new Set(saved.filter((r) => r.hash).map((r) => 'lib_' + r.hash.slice(0, 20)))
+  for (const link of state.links?.values() ?? []) for (const id of link.scenes) sources.add(id)
+  return Array.from(state.scenes ?? [], ([name, def]) => describe(name, def)).filter(
+    (r) => !sources.has(r.name),
+  )
+}
 export async function assets(state, search = '', kind, previews = false, offset = 0, since) {
   check(
     typeof search === 'string' &&
@@ -277,12 +309,7 @@ export async function assets(state, search = '', kind, previews = false, offset 
     ])
   if (delta)
     return matches.length > 40 ? { saved, rev: matches[39].rev, more: true } : { saved, rev }
-  const current = Array.from(state.scenes ?? [], ([name, def]) => describe(name, def)).filter(match)
-  // The pinned source is represented by its library record. Full internal
-  // scene IDs remain available through tree when editing an instance.
-  const sources = new Set(all.filter((r) => r.hash).map((r) => 'lib_' + r.hash.slice(0, 20)))
-  for (const link of state.links?.values() ?? []) for (const id of link.scenes) sources.add(id)
-  const visible = current.filter((r) => !sources.has(r.name))
+  const visible = localAssets(state, all).filter(match)
   if (previews) return { current: visible, saved: matches, project }
   return {
     rev,

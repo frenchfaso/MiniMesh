@@ -142,11 +142,11 @@ export function navigation(
       e.altKey ||
       e.isComposing ||
       e.target.isContentEditable ||
-      e.target.closest('input, textarea, select')
+      e.target.closest('input, textarea, select, #divider')
     )
       return
     const key = e.key.toLowerCase()
-    if (document.querySelector('#library')?.open) return
+    if (document.querySelector('#inspect')?.open) return
     if (key === '?') {
       e.preventDefault()
       if (!e.repeat) help.open ? help.close() : help.showModal()

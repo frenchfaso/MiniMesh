@@ -186,6 +186,7 @@ export function instantiate(state, mount) {
       ...(n.override && { override: n.override }),
       visible: n.object.visible,
       ...parts,
+      ...(n.behaviors?.length && { behaviors: n.behaviors.map((b) => [b.name, b.options]) }),
       ...(n.stamp?.size && { stamp: [...n.stamp.keys()] }),
       ...(n.scatter?.size && { scatter: [...n.scatter.keys()] }),
       ...(n.signals.length ? { on: n.signals } : {}),

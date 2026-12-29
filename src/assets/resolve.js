@@ -1,4 +1,5 @@
-import { check, identifier } from '../animation/schema.js'
+import { Behavior } from '../scene/behaviors.js'
+import { check, identifier, record } from '../animation/schema.js'
 import { commandError } from '../api/commands.js'
 import { remap } from '../animation/retarget.js'
 import { texturePaths } from '../model/materials.js'
@@ -40,7 +41,7 @@ export function resolveAssets(
   }
   for (const row of batch) {
     slots(row, visit, visit, visit)
-    if (row[0] === 'mat') visit(row[2])
+    if (row[0] === 'mat' || row[0] === 'add') visit(row[2])
     if (row[0] === 'retarget') visit(row[1])
     index++
   }
@@ -83,7 +84,7 @@ export function resolveAssets(
     const previous = new Map()
     if (refresh.length)
       for (const [id, link] of state.links)
-        if (link.project === project) previous.set(link.name, id)
+        if (!link.behavior && link.project === project) previous.set(link.name, id)
     async function model(id, live, stack = []) {
       if (!ref(id)) return id
       check(active, 'Name the level with scene first')
@@ -99,8 +100,16 @@ export function resolveAssets(
       else if (asset.references?.length) {
         // A pinned parent also pins the currently published child revisions.
         const children = []
-        for (const child of asset.references)
-          children.push(await model('@' + child, false, [...stack, id]))
+        for (const child of asset.references) {
+          const key = '@' + child
+          if (!library.has(key)) library.set(key, await read(child))
+          const dependency = library.get(key)
+          children.push(
+            dependency.kind === 'behavior'
+              ? dependency.hash
+              : await model(key, false, [...stack, id]),
+          )
+        }
         version = await digest([asset.hash, children])
       }
       const base = 'lib_' + version.slice(0, 20)
@@ -135,7 +144,37 @@ export function resolveAssets(
       return prefix
     }
     async function linkRow(row, live, stack) {
-      if (row[0] === 'instance' && ref(row[1])) {
+      if (row[0] === 'add' && ref(row[2])) {
+        const id = row[2]
+        if (!library.has(id)) library.set(id, await read(id.slice(1)))
+        const asset = get(id, 'behavior')
+        const options = row[3] === undefined ? {} : row[3]
+        check(
+          record(options) && (options.live === undefined || typeof options.live === 'boolean'),
+          'Expected behavior options with optional boolean live',
+        )
+        const { live: follow = true, ...patch } = options
+        let key
+        if (live && follow) {
+          const cache = 'behavior:' + id
+          key = allocated.get(cache)
+          if (!key) {
+            key = 'behavior:' + (await digest([project, asset.name])).slice(0, 20)
+            allocated.set(cache, key)
+          }
+          if (!links.has(key))
+            links.set(key, {
+              project,
+              name: asset.name,
+              rev: asset.rev,
+              behavior: asset.data,
+              scenes: new Set(),
+              sheets: new Set(),
+            })
+        }
+        row[2] = new Behavior(asset.name, links.get(key)?.behavior ?? asset.data, key)
+        row[3] = patch
+      } else if (row[0] === 'instance' && ref(row[1])) {
         row[1] = await model(row[1], live && row[5]?.live !== false, stack)
         if (row.length > 5) row.pop()
       } else if (row[0] === 'scatter' && ref(row[3]?.source)) {

@@ -8,6 +8,6 @@
 
 Blend soft shapes, bevel hard edges and bring characters to life. MiniMesh runs in the browser. Your agent models through WebMCP. You can orbit the scene and press **?** for shortcuts.
 
-Press **Enter** to explore a terrain or test a controller, **Esc** to return and **B** to browse scenes and saved projects. Each tab starts empty. Ask your agent to save locally before reloading or export a portable `.minimesh` project.
+Press **Enter** to explore a terrain or test a controller, **Esc** to return and **B** to browse assets and watch live project drafts. Each tab starts empty. Ask your agent to save locally before reloading or export a portable `.minimesh` project.
 
 [Agent guide](docs/minimesh.md) · [Run locally](docs/development.md) · [MIT](LICENSE)

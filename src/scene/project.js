@@ -4,7 +4,8 @@ import { assetOptions } from '../assets/options.js'
 import { apply } from '../model/model.js'
 import { appendRecipe, commandError } from '../api/commands.js'
 import { check, identifier, triple, record } from '../animation/schema.js'
-import { addComponent } from './nodes.js'
+import { addComponent, Behavior, checkSignal, localize, removeBehavior } from './behaviors.js'
+import { snapshot } from './snapshot.js'
 
 const empty = () => ({ items: [], palette: new Map(), motion: [], nodes: new Map() })
 const ops = new Set([
@@ -74,6 +75,8 @@ function editGraph(nodes, scenes, [op, id, a, b, c]) {
   }
   if (op === 'stamp' || op === 'scatter') return editLand(node, op, a, b, scenes)
   if (op === 'remove' && a !== undefined) {
+    if (typeof a === 'string' && a.startsWith('@')) return removeBehavior(node, a)
+    localize(node, a)
     check(typeof a === 'string' && Object.hasOwn(node.components, a), 'Unknown component ' + a)
     delete node.components[a]
     if (a === 'terrain') {
@@ -84,18 +87,15 @@ function editGraph(nodes, scenes, [op, id, a, b, c]) {
     const removed = new Set([id])
     for (const child of nodes.values()) if (removed.has(child.parent)) removed.add(child.id)
     for (const key of removed) nodes.delete(key)
-    for (const item of nodes.values())
+    for (const item of nodes.values()) {
+      for (const binding of [...(item.behaviors ?? [])])
+        if (removed.has(binding.options.target)) removeBehavior(item, binding.name)
       item.signals = item.signals.filter(([, action]) => !removed.has(action[1]))
+    }
   } else if (op === 'add') {
-    addComponent(node.components, a, b)
+    addComponent(node, a, b, nodes)
   } else {
-    check(['enter', 'exit', 'jump', 'land'].includes(a), 'Expected enter, exit, jump or land')
-    check(
-      Array.isArray(b) &&
-        b.length === 3 &&
-        (b[0] === 'move' ? triple(b[2]) : b[0] === 'show' && typeof b[2] === 'boolean'),
-      'Expected [move,id,XYZ] or [show,id,boolean]',
-    )
+    checkSignal(a, b)
     get(b[1])
     node.signals.push([a, b])
   }
@@ -115,6 +115,7 @@ export function editProject(state, edits, indices) {
       nodes: new Map(),
     }
   let recipe = state.recipe.slice(),
+    flatten = false,
     last
   function save(next) {
     model = next
@@ -204,6 +205,13 @@ export function editProject(state, edits, indices) {
         if (model.asset && (op === 'node' || op === 'instance'))
           throw Error('Use asset on a model scene. Start a new scene for instances')
         if (op === 'instance') check(row.length <= 5, 'Only @assets take link options')
+        // Replacing an assembly can also remove its signal rows. Keep
+        // standalone recipes independent of library revisions and bindings.
+        if (
+          row[2] instanceof Behavior ||
+          ((op === 'remove' || op === 'add') && model.nodes.get(id)?.behaviors?.length)
+        )
+          flatten = true
         editGraph(model.nodes, scenes, row)
         if (op === 'instance') {
           const seen = new Set()
@@ -222,5 +230,7 @@ export function editProject(state, edits, indices) {
     }
     i++
   }
-  return { ...model, active, scenes, recipe, sheets }
+  const result = { ...model, active, scenes, recipe, sheets }
+  if (flatten) result.recipe = snapshot(result).slice(1)
+  return result
 }

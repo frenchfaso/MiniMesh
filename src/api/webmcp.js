@@ -209,7 +209,7 @@ export function toolsFor(run, guide, save = download, painted) {
   return [
     tool(
       'mm_exec',
-      'Apply one atomic edit batch. Bare shapes fuse, mesh keeps parts separate. Run useProject/save/open/import/undo/redo alone. See mm_help topic techniques. Screenshot after completion.',
+      'Edit atomically. Fuse fields or model meshes, apply PBR textures, rig, animate, build terrain, link prefabs and behaviors. Run useProject/save/open/import/undo/redo alone. See mm_help topic mm_exec or techniques. Screenshot after edits.',
       {
         async: background,
         commands: tupleList('[["mesh","m","box"],["bev",".",0.15],["frame"]] or [["undo"]] alone.'),
@@ -226,7 +226,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_query',
-      'Read this tab. Begin with {"op":"start"} for state + map, or status for state alone. Batch 1–8 reads via op batch + queries. Use mm_help for documentation.',
+      'Start here with {"op":"start"} for tab state + feature map. Inspect geometry, rigs, scene tree or project assets. Use status for state, batch for 1–8 reads. Examples via mm_help topic mm_query.',
       {
         queries: {
           type: 'array',
@@ -259,7 +259,7 @@ export function toolsFor(run, guide, save = download, painted) {
           type: 'string',
           minLength: 1,
           description:
-            'Part, node path, component type or terrain rule. Assets filter or @name. Help accepts 1–12 names.',
+            'Part, node path, component, @behavior or terrain rule. Assets filter or @name. Help accepts 1–12 names.',
         },
         inline: { type: 'boolean', description: 'Allow large get or recipe replies.' },
         rest: { type: 'boolean', description: 'Stats in modeling pose, e.g. before project.' },
@@ -298,7 +298,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_view',
-      'Preview in order. Use play for a clip, controller for Play Mode, files to stage local assets (mm_help topic library). Earlier steps may persist on failure.',
+      'Preview cameras, reference images, shading and motion. Use play for clips, controller for Play Mode and gamepads, files to stage imports. Earlier steps may persist on failure. See mm_help topic mm_view.',
       {
         commands: tupleList(
           '[["controller"]] for Play Mode or [["shade","all","clay"],["overlay","all",true]].',
@@ -316,7 +316,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_export',
-      'Download GLB/glTF, recipe or minimesh project. Inherit asset settings or override once with triangles, textures or explicit lods. See mm_help topic export. Verify download.',
+      'Download animated GLB/glTF models or editable minimesh/recipe levels. Inherit asset settings or set triangle budget, texture bake or explicit LODs. See mm_help topic mm_export. Verify download.',
       {
         async: background,
         compact: {
@@ -349,7 +349,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_help',
-      'Discover MiniMesh without reading the scene. {} for the map, or pass one field. Use topic techniques for workflows. Results link to topics in parentheses.',
+      'Docs only. {} for the feature map. For examples use any tool name, e.g. mm_help({"topic":"mm_view"}). Topics include workflows, techniques and multi_agent for parallel chats. Or search by goal or look up commands. One field per call.',
       {
         topic: choices(...help.topics),
         commands: {

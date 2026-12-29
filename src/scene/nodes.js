@@ -58,42 +58,36 @@ const base = {
   collider: ['Static box with full XYZ dimensions and optional local center offset.', {}],
   gym: ['Height-scaled course. Station selects the spawn lane.', {}],
 }
-const presets = {
+export const presets = {
   thirdPerson: [
     'Camera-relative character. Left moves, right orbits, full tilt runs, east jumps, left trigger strafes.',
-    ['input', 'motor', 'animator', 'orbit'],
+    { input: {}, motor: {}, animator: {}, orbit: {} },
   ],
   firstPerson: [
     'Eye camera. Left strafes and walks, right looks, full tilt runs, east jumps. Body hidden in play.',
-    ['input', 'motor', 'animator', 'eyes'],
+    { input: {}, motor: {}, animator: {}, eyes: {} },
   ],
   fly: [
     'Free flight. Left moves relative to view, right looks, shoulders descend/ascend (Q/E), south boosts (Shift). No collisions.',
-    ['input', 'flight', 'orbit'],
+    { input: {}, flight: {}, orbit: {} },
   ],
   car: [
     'Chase camera. Left steers, right orbits, RT drives, LT brakes then reverses (WASD). South brakes (Space).',
-    ['input', 'drive', 'orbit'],
+    { input: {}, drive: {}, orbit: {} },
   ],
 }
 export const motors = ['motor', 'flight', 'drive']
 export const cameras = ['orbit', 'eyes']
-const isPreset = (name) => typeof name === 'string' && Object.hasOwn(presets, name)
+export const isComponent = (name) => typeof name === 'string' && Object.hasOwn(base, name)
+export const isPreset = (name) => typeof name === 'string' && Object.hasOwn(presets, name)
 function defaults(type) {
-  check(typeof type === 'string' && Object.hasOwn(base, type), 'Unknown component. Query nodes')
+  check(isComponent(type), 'Unknown component. Query nodes')
   if (type === 'gym') return { station: 'start' }
   return Object.fromEntries(Object.entries(base[type][1]).map(([k, [v]]) => [k, v]))
 }
 export function configure(type, options = {}) {
   check(record(options), 'Expected component options')
-  if (isPreset(type)) {
-    const parts = presets[type][1]
-    check(
-      Object.keys(options).every((k) => parts.includes(k)),
-      'Expected nested options for ' + parts.join(', '),
-    )
-    return Object.fromEntries(parts.map((k) => [k, configure(k, options[k])[k]]))
-  }
+  if (isPreset(type)) return configureParts(presets[type][1], options)
   const params = defaults(type)
   if (type === 'terrain') return terrainOptions(options, params)
   if (type === 'collider') return collider(options)
@@ -112,35 +106,63 @@ export function configure(type, options = {}) {
   }
   return { [type]: params }
 }
-// Match a hand-built controller against the same composition as the shorthand.
-export function controllerType(motor, camera) {
-  const pair = Object.entries(presets).find(
-    ([, [, parts]]) => parts.includes(motor) && parts.includes(camera),
-  )
-  check(pair, 'Incompatible motor and camera')
-  return { name: pair[0], parts: pair[1][1] }
+// Presets and library behaviors use identical components and validation.
+// A short field such as speed is valid only when it has a single owner.
+export function configureParts(parts, options = {}) {
+  check(record(options), 'Expected behavior options')
+  const result = {}
+  for (const [type, spec] of Object.entries(parts)) {
+    check(Object.hasOwn(base, type) && record(spec), 'Unknown or invalid component ' + type)
+    const patch = options[type]
+    check(patch === undefined || record(patch), 'Expected options for ' + type)
+    result[type] = { ...spec, ...patch }
+  }
+  for (const [key, value] of Object.entries(options)) {
+    if (Object.hasOwn(result, key)) continue
+    const owners = Object.keys(result).filter(
+      (type) =>
+        Object.hasOwn(base[type][1], key) ||
+        (type === 'animator' && (key === 'speed' || slots.includes(key))) ||
+        (type === 'gym' && key === 'station') ||
+        (type === 'collider' && ['box', 'offset'].includes(key)),
+    )
+    check(
+      owners.length === 1,
+      'Unknown or ambiguous option ' +
+        key +
+        '. Use nested options for ' +
+        Object.keys(parts).join(', '),
+    )
+    const type = owners[0]
+    check(!Object.hasOwn(options[type] ?? {}, key), 'Duplicate option ' + key)
+    result[type][key] = value
+  }
+  for (const [type, spec] of Object.entries(result)) result[type] = configure(type, spec)[type]
+  return result
 }
 
-export function addComponent(parts, type, options) {
-  if (isPreset(type)) {
-    for (const key of [...motors, ...cameras, 'input', 'animator']) delete parts[key]
-  }
-  Object.assign(parts, configure(type, options))
+// The runtime chooses the motor and lens from the expanded components alone.
+export function controllerType(motor, camera) {
+  const pair = Object.entries(presets).find(
+    ([, [, parts]]) => Object.hasOwn(parts, motor) && Object.hasOwn(parts, camera),
+  )
+  check(pair, 'Incompatible motor and camera')
+  return { name: pair[0], parts: Object.keys(pair[1][1]) }
 }
+
 export function catalog(id) {
   if (id === undefined)
     return {
       base: Object.keys(base),
       controllers: Object.keys(presets),
-      help: 'Query nodes with id for defaults and limits. See help scenes and nodes.',
+      help: 'Query nodes by type or @behavior. List saved behaviors via assets kind behavior. See help behaviors.',
     }
   if (isPreset(id))
     return {
       use: ['add', 'player', id],
       description: presets[id][0],
       defaults: configure(id),
-      extend:
-        'Pass nested overrides, or add each listed component separately. Query nodes by component id for ranges.',
+      extend: ['save', 'Custom', { behavior: { base: id } }],
     }
   if (id === 'collider')
     return {

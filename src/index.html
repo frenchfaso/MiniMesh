@@ -87,7 +87,7 @@
           <rect class="stop" x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>
         </svg>
       </button>
-      <button id="browse" title="Asset library (B)" aria-keyshortcuts="B" aria-label="Asset library" aria-haspopup="dialog">
+      <button id="browse" title="Asset library (B)" aria-keyshortcuts="B" aria-label="Asset library" aria-controls="library" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h7l2 3h9v12H3Z M3 11h18"/></svg>
       </button>
       <button
@@ -146,28 +146,37 @@
         <dd>Shift Arrows</dd>
         <dt>Exit single view / close</dt>
         <dd>Esc</dd>
-        <dt>Asset library</dt>
+        <dt>Toggle asset browser</dt>
         <dd>B</dd>
         <dt>Shortcuts</dt>
         <dd>?</dd>
       </dl>
     </dialog>
-    <dialog id="library" aria-labelledby="library-title">
-      <h2 id="library-title">Assets</h2>
-      <button aria-label="Close assets">×</button>
+    <aside id="library" aria-labelledby="library-title" hidden>
+      <div id="divider" role="separator" aria-label="Resize asset browser" aria-orientation="horizontal" tabindex="0"></div>
       <header>
+        <h2 id="library-title">Assets</h2>
         <input type="search" aria-label="Search assets" placeholder="Search assets" autocomplete="off" />
         <select aria-label="Asset type">
           <option value="">All types</option>
+          <option value="draft">Live drafts</option>
           <option value="scene">Scenes</option>
           <option value="model">Models</option>
           <option value="material">Materials</option>
           <option value="texture">Textures</option>
           <option value="animation">Animations</option>
+          <option value="behavior">Behaviors</option>
         </select>
+        <button aria-label="Close assets" title="Close (B)">×</button>
       </header>
-      <div></div>
+      <div id="tiles"></div>
       <output></output>
+    </aside>
+    <dialog id="inspect" aria-labelledby="preview-title">
+      <h2 id="preview-title"></h2>
+      <button aria-label="Close preview" title="Close (Esc)">×</button>
+      <img alt="" draggable="false" />
+      <small></small>
     </dialog>
     <script type="module" src="./main.js"></script>
   </body>

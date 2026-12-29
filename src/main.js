@@ -3,6 +3,8 @@ import {
   readAsset,
   storeAssets,
   savedProject,
+  savedBehavior,
+  inspectBehavior,
   materialData,
   clipData,
 } from './assets/library.js'
@@ -251,7 +253,10 @@ function command(msg, assets) {
   }
   if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2], args[3])
   if (['terrain', 'ground', 'route', 'ray'].includes(op)) return terrainQuery(op, ...args)
-  if (op === 'nodes') return catalog(args[0])
+  if (op === 'nodes')
+    return typeof args[0] === 'string' && args[0].startsWith('@')
+      ? inspectBehavior(args[0])
+      : catalog(args[0])
   if (op === 'tree') return { ...graphQuery(op, args[0]), ...linkInfo(state) }
   if (op === 'components') return graphQuery(op, args[0])
   if (op === 'help')
@@ -276,7 +281,7 @@ function command(msg, assets) {
   }
   const batch = structuredClone(Array.isArray(op) ? msg : [msg])
   checkBatch(batch)
-  if (batch[0][0] === 'useProject') return useProject(batch[0][1])
+  if (batch[0][0] === 'useProject') return useProject(batch[0][1], batch[0][2])
   if (batch[0][0] === 'import')
     return import('./assets/import.js').then(async ({ importSelection }) =>
       importSelection(await selection(), batch[0][1] ?? false, modelThumbnail),
@@ -286,6 +291,7 @@ function command(msg, assets) {
     const {
       material,
       clip,
+      behavior,
       ifRev,
       replace = false,
     } = typeof opts === 'boolean' ? { replace: opts } : (opts ?? {})
@@ -294,10 +300,16 @@ function command(msg, assets) {
       (!opts ||
         typeof opts !== 'object' ||
         Array.isArray(opts) ||
-        Object.keys(opts).some((k) => !['material', 'clip', 'replace', 'ifRev'].includes(k)) ||
-        (material !== undefined && clip !== undefined))
+        Object.keys(opts).some(
+          (k) => !['material', 'clip', 'behavior', 'replace', 'ifRev'].includes(k),
+        ) ||
+        [material, clip, behavior].filter((v) => v !== undefined).length > 1)
     )
-      throw Error('Expected ifRev, replace, material or clip')
+      throw Error('Use ifRev or replace and at most one of material, clip, behavior')
+    if (behavior !== undefined)
+      return savedBehavior(name, behavior)
+        .then((entry) => storeAssets([entry], replace, false, ifRev))
+        .then(([row]) => row)
     const entry =
       material !== undefined
         ? { name, kind: 'material', data: materialData(state, material) }
@@ -408,7 +420,23 @@ async function boot() {
   setupImport()
   let queued = null
   function dispatch(msg, assets) {
-    const execute = () => (msg === syncLinks ? syncLinks() : command(msg, assets))
+    const row = Array.isArray(msg) ? (Array.isArray(msg[0]) ? msg[0] : msg) : [msg]
+    const execute = () => {
+      const before = history.state
+      const result = msg === syncLinks ? syncLinks() : command(msg, assets)
+      const done = (value) => {
+        if (before === history.state && !['useProject', 'save', 'import'].includes(row[0])) return
+        try {
+          library.update(row, before, value, msg === syncLinks)
+        } catch (error) {
+          // A preview failure must never turn a committed edit into a failed tool call.
+          console.warn('Asset browser update failed', error)
+        }
+      }
+      if (result instanceof Promise) result.then(done, () => {})
+      else done(result)
+      return result
+    }
     const job = queued ? queued.then(execute) : execute()
     if (job instanceof Promise) {
       const tail = job
@@ -418,28 +446,22 @@ async function boot() {
         })
       queued = tail
     }
-    if (
-      Array.isArray(msg) &&
-      (Array.isArray(msg[0]) || ['useProject', 'save', 'import'].includes(msg[0]))
-    )
-      Promise.resolve(job).then(refreshLibrary, () => {})
-    const op = Array.isArray(msg) ? (Array.isArray(msg[0]) ? msg[0][0] : msg[0]) : msg
-    if (['undo', 'redo', 'useProject', 'save', 'import', 'open'].includes(op))
+    if (['undo', 'redo', 'useProject', 'save', 'import', 'open'].includes(row[0]))
       Promise.resolve(job).then(requestSync, () => {})
     return job
   }
-  const refreshLibrary = setupLibrary(history)
+  const library = setupLibrary(history)
   let scheduled = false
   function requestSync() {
     if (scheduled || (!queued && !history.state.links?.size)) return
     scheduled = true
     queueMicrotask(() => {
       scheduled = false
-      dispatch(syncLinks).then(refreshLibrary)
+      dispatch(syncLinks)
     })
   }
   watchProjects(() => {
-    refreshLibrary()
+    library.refresh()
     requestSync()
   })
   playback.onExit(() => {

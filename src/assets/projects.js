@@ -2,9 +2,12 @@
 // intact so older tabs can continue using it, even during a Pages rollout.
 const prefix = 'minimesh-project:'
 const sessionKey = 'minimesh.activeProject'
-export let project = null
+export let project = null,
+  draftLabel
 try {
   project = globalThis.sessionStorage?.getItem(sessionKey) ?? null
+  draftLabel =
+    JSON.parse(globalThis.sessionStorage?.getItem(sessionKey + '.label') ?? 'null') ?? undefined
 } catch {
   // A restricted browser can still run the editor without persistence.
 }
@@ -34,7 +37,17 @@ export async function projects() {
   }
 }
 
-export async function useProject(name) {
+export async function useProject(name, label) {
+  if (label !== undefined && label !== false) {
+    if (
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.length > 40 ||
+      /[\x00-\x1f]/.test(label)
+    )
+      throw Error('Expected draft label (1–40 characters) or false')
+    label = label.trim()
+  }
   if (name !== null) {
     if (typeof name !== 'string' || !name.trim() || name.length > 64 || /[\x00-\x1f]/.test(name))
       throw Error('Expected project name (1–64 characters) or null for the default library')
@@ -46,16 +59,21 @@ export async function useProject(name) {
     const next = await connect(name)
     db?.close()
     db = next
+    if (name !== project) draftLabel = undefined
     project = name
-    try {
-      if (name === null) globalThis.sessionStorage?.removeItem(sessionKey)
-      else globalThis.sessionStorage?.setItem(sessionKey, name)
-    } catch {
-      // Selection remains valid until reload.
-    }
+  }
+  if (label !== undefined) draftLabel = label
+  try {
+    if (name === null) globalThis.sessionStorage?.removeItem(sessionKey)
+    else globalThis.sessionStorage?.setItem(sessionKey, name)
+    if (draftLabel === undefined) globalThis.sessionStorage?.removeItem(sessionKey + '.label')
+    else globalThis.sessionStorage?.setItem(sessionKey + '.label', JSON.stringify(draftLabel))
+  } catch {
+    // Selection remains valid until reload.
   }
   return {
     project,
+    ...(draftLabel !== undefined && { draftLabel }),
     rev: await transaction('readonly', (_, recipes) => {
       const head = recipes.get(['revision'])
       return () => head.result ?? 0

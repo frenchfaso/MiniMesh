@@ -4,28 +4,42 @@ Open [MiniMesh](https://frenchfaso.github.io/MiniMesh/) in the integrated browse
 
 | Task | Guides |
 | --- | --- |
-| Find a command | [Basics](#basics) · [Techniques](#techniques) · [Examples](#examples) · [Recovery](#recovery) · [JS and CLI](#fallback) |
+| Tool examples | [mm_query](#mm_query) · [mm_help](#mm_help) · [mm_exec](#mm_exec) · [mm_view](#mm_view) · [mm_export](#mm_export) |
+| Find a command | [Workflows](#workflows) · [Basics](#basics) · [Techniques](#techniques) · [Examples](#examples) · [Recovery](#recovery) · [JS and CLI](#fallback) |
 | Shape a model | [Fields](#meta) · [Meshes](#mesh) · [Transform](#transform) · [Subdivision](#subdivision) · [Stats](#stats) |
 | Follow a reference | [Views](#view) · [References](#refs) · [Character](#character) · [Robot](#robot) · [Profiles](#profiles) · [Organic](#organic) · [Hard surface](#hard_surface) |
 | Finish surfaces | [Materials](#materials) · [PBR](#pbr) · [Map generation](#map_generation) · [Textures](#textures) |
 | Animate | [Clips](#animation) · [Rig](#rig) · [Poses](#poses) · [IK](#ik) · [Constraints](#constraints) · [Deformation](#deformation) · [Motion](#motion) · [Retarget](#retarget) · [Playback](#playback) · [Diagnostics](#diagnostics) |
-| Build and play | [Scenes](#scenes) · [Nodes](#nodes) · [Terrain](#terrain) · [Terrain maps](#terrain_maps) · [Controller](#controller) |
+| Build and play | [Scenes](#scenes) · [Nodes](#nodes) · [Behaviors](#behaviors) · [Terrain](#terrain) · [Terrain maps](#terrain_maps) · [Controller](#controller) |
+| Coordinate chats | [Multi-agent workflow](#multi_agent) · [Three-chat example](#team_example) |
 | Reuse and deliver | [Projects](#projects) · [Library and files](#library) · [Export](#export) |
 
 ## Start
 
-`mm_query({"op":"start"})` gives state + map. For docs alone use `mm_help({})`. Pass one field to mm_help · `{"search":"bend a tail"}`, `{"topic":"techniques"}` or `{"commands":"mesh bev stats"}` (? optional).
+```text
+mm_query {"op":"start"} · inspect state
+mm_help examples, signatures
+mm_exec model, texture, animate, terrain, prefabs
+mm_view references, shading, clips, Play Mode
+mm_export GLB/glTF models, editable projects
+```
 
-Topic → mm_exec edits or mm_view previews. After | use mm_query op.
+Examples · `mm_help({"topic":"mm_view"})`. Or `{"search":"bend a tail"}`, `{"commands":"mesh bev"}`.
+
+Topic → mm_exec or mm_view | mm_query
 
 ```text
+multi_agent shared projects across chats · team_example
+workflows by goal
+techniques examples robot profiles organic hard_surface subdivision
+commands signatures
 basics | start help batch status list get
 meta sphere box capsule cylinder cone torus blend res freeze
 mesh mesh loft ex edit (proportional) bev sub
-character match a sheet
+character sheet
 transform set move rotate scale copy mirror array del clear
 materials mat paint layer | materials
-pbr pbr (map_generation for prompts) | check
+pbr pbr (map_generation) | check
 textures atlas map uv project mm_view image | images
 view mm_view view camera light guides reset frame shade overlay ortho pan zoom lod
 refs mm_view ref fitrefs | refs
@@ -42,6 +56,7 @@ diagnostics fix | diagnostics
 playback mm_view play seek pause stop sheet debug | playback
 scenes scene instance override node add on remove unload | tree components
 nodes add (thirdPerson firstPerson fly car) | nodes
+behaviors save add | assets
 controller mm_view controller | gamepads
 terrain stamp scatter | terrain ground ray route
 terrain_maps heightmap splatmap
@@ -52,13 +67,87 @@ recovery undo redo
 fallback JS CLI
 ```
 
-**First pass** · mm_exec on an empty scene. Bare shapes fuse. +Y up, +Z front, XYZ degrees, box ±1. "." = last part.
+**First pass** · mm_exec, empty tab. Bare shapes fuse. +Y up, +Z front, XYZ°, box ±1. "." = last part.
 
 ```json
 {"commands":[["mesh","shell","box"],["bev",".",0.2],["sub",".",2],["frame"]]}
 ```
 
-Screenshot this tab. Save before reload.
+Screenshot. Save before reload.
+
+## mm_query
+
+Read this tab. Named fields, no commands array.
+
+- First visit · `mm_query({"op":"start"})` returns state + map. Add `"topic":"terrain"` for a focused guide instead.
+- Check an edit · `mm_query({"op":"batch","queries":[{"op":"stats","top":3},{"op":"animation"}]})` returns 1–8 reads in order.
+- Inspect a level · `mm_query({"op":"tree"})` gives node paths and prefab links even when local part count is zero.
+- Check shared libraries · `mm_query({"op":"projects"})`. For parallel chats see `multi_agent`.
+- Find a saved model · `mm_query({"op":"assets","kind":"model","id":"pine"})`.
+- Poll a job · `mm_query({"op":"status"})` until done or failed.
+
+Related · [basics](#basics) · [stats](#stats) · [library](#library)
+
+## mm_help
+
+Read docs without touching the scene. Use one field per call.
+
+- Feature map · `mm_help({})`. Skip if start already returned it.
+- Examples for any tool · `mm_help({"topic":"mm_exec"})`.
+- Plan a task · `mm_help({"topic":"workflows"})`.
+- Find an operation · `mm_help({"search":"bend a tail"})`. Follow a topic in parentheses.
+- Get syntax and defaults · `mm_help({"commands":"loft edit get"})` accepts 1–12 names. ? means optional.
+
+Related · [workflows](#workflows) · [techniques](#techniques) · [basics](#basics)
+
+## mm_exec
+
+One atomic edit per call. Try each example in its own empty tab. Screenshot after each pass.
+
+- Fuse organic fields · `mm_exec({"commands":[["sphere","body"],["sphere","head",[0,1.1,0],0.7],["frame"]]})`.
+- Bevel and finish a separate mesh · `mm_exec({"commands":[["mesh","shell","box"],["bev",".",0.15],["mat","blue","#468bcc",0.35],["paint","shell","blue"],["frame"]]})`.
+- Animate a hinged gate · `mm_exec({"commands":[["mesh","gate","box",[1,0,0],[1,0.7,0.08]],["pivot","gate",[0,0,0]],["clip","Open",1],["keys","gate","ry",[[0,0],[1,90]],"smooth"],["frame"]]})`. Preview with mm_view.
+- Join a shared library · `mm_exec({"commands":[["useProject","Bay7K3","Props"]]})`. See `multi_agent` for parallel chats.
+- Undo a successful pass · `mm_exec({"commands":[["undo"]]})`. For a rejected edit fix and resend the batch.
+
+Related · [techniques](#techniques) · [animation](#animation) · [scenes](#scenes)
+
+## mm_view
+
+Preview in order. Screenshot the same tab. Earlier steps can persist on failure.
+
+- Inspect topology · `mm_view({"commands":[["shade","all","clay"],["overlay","all",true]]})`. Restore with `mm_view({"commands":[["overlay","all",false],["shade","all","solid"]]})`.
+- Check the mm_exec gate · `mm_view({"commands":[["sheet","Open",4,"top"]]})`. One end should stay fixed. Return to rest with `mm_view({"commands":[["stop"]]})`.
+- Playtest a terrain · `mm_view({"commands":[["controller"]]})`. Exit with `mm_view({"commands":[["controller",false]]})`. For a single clip use play.
+- Stage authorized files · `mm_view({"commands":[["files"]]})` arms the logo. Follow the library guide.
+
+Related · [view](#view) · [playback](#playback) · [library](#library)
+
+## mm_export
+
+Request a download only when needed. Verify the file. Use mm_exec save for local library storage.
+
+- Animated model · `mm_export({"format":"glb","name":"Gate"})` includes clips. Use gltf for JSON.
+- Game model with requested limits · `mm_export({"format":"glb","triangles":20000,"textures":1024,"lods":3})`. Omit unrequested overrides.
+- Portable level and dependencies · `mm_export({"format":"minimesh","name":"Park"})` freezes linked versions.
+- Editable construction steps · `mm_export({"format":"recipe"})`. Replay in a fresh tab.
+
+Related · [export](#export) · [library](#library) · [projects](#projects)
+
+## Workflows
+
+Follow topic names with mm_help. Fetch just the next step. For call examples use a tool name as the topic.
+
+| Goal | Guides in order | Verify |
+| --- | --- | --- |
+| Animated prop | `mm_exec` gate → `mm_view` sheet → `mm_query` batch → `mm_export` GLB | Check the hinge and clip name |
+| Character from a drawing | `refs` → `robot` or `character` → `rig` → `motion` | Compare front and side, then `sheet` and `diagnostics` |
+| Textured game prop | `map_generation` → `library` → `pbr` → `export` | Query `check`, inspect normal and roughness, compare requested LODs |
+| Playable outdoor level | `terrain_maps` if needed → `terrain` → `nodes` → `controller` | Query `ground` and `route`, then test with `controller`. Export minimesh |
+| Parallel chats | `multi_agent` → `team_example` → `projects` | Compare asset rev and `tree.links` after a save |
+| Recover a bad pass | `recovery` | Read `status` before undo or retry |
+
+Related · [techniques](#techniques) · [examples](#examples) · [basics](#basics)
 
 ## Recovery
 
@@ -75,7 +164,7 @@ Related · [basics](#basics) · [library](#library)
 
 ## Techniques
 
-Choose per part. The first five topics include runnable `mm_exec` examples for an empty scene.
+For examples pass a tool name as the mm_help topic. Choose per part. The first five topics include runnable `mm_exec` examples for an empty scene.
 
 | Goal | Start with | Topic |
 |---|---|---|
@@ -101,7 +190,9 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 | Terrain from images | Import heightmap and/or RGB splatmap | `terrain_maps` |
 | Build terrain | Sculpt and paint a level, scatter models, check paths and Play | `terrain` |
 | Reuse or import | Find @assets, stage files, import, save or open | `library` |
-| Compose levels | Reuse models, attach input, motion and camera | `scenes` |
+| Compose levels | Link prefabs, override placements, add triggers | `scenes` |
+| Parallel tabs | Share saved assets and inspect linked revisions | `multi_agent` |
+| Reusable logic | Extend a controller or share a trigger | `behaviors` |
 | Playtest | Walk terrain or test in-place clips in the gym | `controller` |
 
 Block out the silhouette. Check width in front, depth from left and offsets from top. Fix proportions with set before editing faces or vertices. Inspect the back with camera before export.
@@ -194,7 +285,7 @@ Related · [mesh](#mesh) · [stats](#stats)
 
 Use `mm_help` for documentation. It reads no scene data. Skip the overview if you already have the map.
 
-- **Goal** · `{"search":"bend a dinosaur tail"}` ranks up to four local matches using English keywords and synonyms. Each suggestion gives command names, purpose and topic. For a broad task start with `{"topic":"techniques"}`.
+- **Goal** · `{"search":"bend a dinosaur tail"}` ranks up to four local matches using English keywords and synonyms. Each suggestion gives command names, purpose and topic. For a workflow by goal use `{"topic":"workflows"}`. For modeling choices use `{"topic":"techniques"}`.
 - **Guide** · `{"topic":"mesh"}` returns the section with examples. Follow a related topic by passing its name. Use topic commands for the full index.
 - **Syntax** · `{"commands":"edit ex sub"}` returns the tool, arguments and relevant defaults for 1–12 names. Node types, terrain maps and export formats also work. Use named fields for mm_query, positional tuples inside commands for mm_exec and mm_view. Pose and weights have both read and edit forms.
 - **Combined reads** · Existing mm_query calls with op help and topic or id still work in a batch.
@@ -541,24 +632,136 @@ Use either map or both. Import via `library`. Prefer @texture names or temporary
 
 Related · [terrain](#terrain) · [library](#library)
 
+## Multi_agent
+
+**The unit of collaboration is a saved asset.** Scenes can share models or entire levels. A behavior shares components and signals across nodes. Agents can work independently wherever these scenes have stable interfaces. MiniMesh handles storage, revisions and live links. Agents choose how to divide work within the host’s permissions. The host provides communication channels and browser access.
+
+**Where state lives**
+
+| Scope | State and behavior |
+| --- | --- |
+| Chat or subagent | Goals, instructions and conversation history belong to the host. A chat project does not select a MiniMesh project. |
+| Browser tab | WebMCP targets one editor. Its open scenes, unsaved edits, camera, references, playback and undo history are local. Tools in the same tab act on the same mutable state. |
+| MiniMesh project | Named IndexedDB library of saved assets, shared by tabs with the same origin and storage partition. Each tab selects a library independently. |
+| Saved scene | Stores its own content and references to linked sources in the same project. An exported .minimesh archive freezes the versions in view. |
+
+**How changes travel**
+
+**Before save** · Press B to see other tabs’ active drafts in a named project. Each tab can label its preview with `["useProject","Bay7K3","Props"]` or opt out with `["useProject","Bay7K3",false]`. Only a name, label, type, timestamp and rendered views travel over the local channel. The editable source stays in its tab. Drafts have no @name, revision or entry in `assets`. Closing the author tab loses unsaved work.
+
+**On save** · A successful save publishes a revision. Tabs in the same project use BroadcastChannel to hear about saves and read changed sources from IndexedDB. A focus check also catches missed updates. Existing `instance`, `scatter` and `add @behavior` links update in the editor, including nested prefabs. A new asset name becomes available for placement. An independently opened source remains a working copy.
+
+For example, a saved Pine can already populate a forest while its author refines the crown. The level controls placement, scale, visibility and components. The source controls the geometry and its materials. A stable base pivot keeps roots in the ground. A changed footprint may require new spacing or colliders. Linked sources follow saves by default. Fixed copies (`live:false`) and separately applied materials or textures keep their original data.
+
+**What can run in parallel**
+
+Different assets can be built concurrently, even in different chats. A building can itself reference a separately authored door. A single editor can also assemble work from subagents that produce references, plan geometry or review screenshots without browser access. If several agents share a tab, edits, camera changes and undo affect each other. Independent tabs isolate drafts when the host supports them. MiniMesh requires no particular roles, number of agents or chat layout.
+
+Share only the information that affects integration. For a prop this might be `Bay7K3 · @Pine · rev 2 · 3 m tall · foot at origin · static`. For a character, the rig, forward axis and clip names may matter more. An early blockout with the right dimensions can unblock placement.
+
+**How to verify sharing and recover**
+
+- **Access** · Check `projects` and select the intended library via `useProject`. Matching names alone are weak evidence because selecting a missing name creates it. Read a known unique asset with `mm_query({"op":"assets","id":"@BayWorld"})` and compare revisions across tabs. If storage is isolated, transfer a portable archive through `library`. Later changes need a new transfer.
+- **Discovery** · The library rev is a cursor for `assets` with `since`. The specific asset rev is the version to use with `ifRev`. A save to Hut advances the library cursor while Pine's version stays unchanged. See `projects` for exact calls.
+- **Concurrent edits** · A scene save captures the open scene set. Two drafts of the same name have no automatic merge. The first valid update wins. In a named project, an update with a stale `ifRev` is rejected. Preserve useful work under another name or as an archive, compare the latest source and reconcile before updating. Changing only the expected revision could overwrite another edit.
+- **Verification** · Check `tree.links` and screenshot the consuming scene. Play defers updates until exit. A library switch pauses foreign links. A failed refresh keeps the last valid scene and reports `status.linkError`. After a reload, reopen the saved scene in the right project. Save unsaved work before replacing the tab's contents.
+
+Related · [team_example](#team_example) · [projects](#projects) · [library](#library)
+
+## Team_example
+
+One possible split across three chats, subagents with independent tabs, or one agent switching tabs. The letters identify editor state in this example. The dependencies are the published names. Pine and Hut can arrive in either order.
+
+**Example brief**
+
+> Build a small playable clearing in MiniMesh project Bay7K3. The level should show a 3 m pine and a hut about 4 × 3 m with an entrance facing +Z. Use meters, +Y up, and center each prop's base at its origin. Keep the two props reusable. Check that the level picks up a change to the pine without losing its custom scale.
+
+In this example A edits BayWorld, B edits Pine and C edits Hut. For a clean trial use fresh tabs on the same MiniMesh site and an unused project name. Discover WebMCP in each tab. `mm_query({"op":"start","topic":"multi_agent"})` combines state with the concepts guide. Each line below is one call. Revision numbers illustrate the save order A → B → C → A → B. Substitute actual returned revisions.
+
+**A starts the project** · Inspect the terrain before saving. Share BayWorld and its rev with B and C.
+
+```text
+mm_exec({"commands":[["useProject","Bay7K3"]]})
+mm_exec({"commands":[["scene","BayWorld"],["node","land"],["add","land","terrain",{"size":32}],["frame"]]})
+mm_exec({"commands":[["save","BayWorld"]]})
+```
+
+**B and C each join** · Confirm Bay7K3 is listed, then check BayWorld against A's handoff. B uses the label Forestry below. C can use Architecture. A can press B and filter by Live drafts to watch both.
+
+```text
+mm_query({"op":"projects"})
+mm_exec({"commands":[["useProject","Bay7K3","Forestry"]]})
+mm_query({"op":"assets","id":"@BayWorld"})
+```
+
+**B and C publish in parallel** · Each block uses a separate draft. Check dimensions with stats and take a screenshot between editing and saving.
+
+B · Pine
+
+```text
+mm_exec({"commands":[["mesh","trunk","cylinder",[0,0.5,0],[0.15,0.5,0.15]],["mesh","crown","cone",[0,1.9,0],[0.9,1.1,0.9]],["frame"]]})
+mm_exec({"commands":[["save","Pine"]]})
+```
+
+C · Hut
+
+```text
+mm_exec({"commands":[["mesh","walls","box",[0,1.5,0],[2,1.5,1.5]],["mesh","door","box",[0,1,1.52],[0.5,1,0.05]],["frame"]]})
+mm_exec({"commands":[["save","Hut"]]})
+```
+
+**A assembles** · The initial BayWorld save is revision 1 in this fresh project. For an existing library, start with an assets listing and keep its cursor. Follow more with the returned rev. Only place available names. If just one is ready, send only its tuples and add the other later.
+
+```text
+mm_query({"op":"assets","since":1})
+mm_exec({"commands":[["instance","@Hut","cabin",[-3,0,-9]],["add","cabin","snap"],["instance","@Pine","tree",[3,0,-9]],["override","tree",{"s":1.2}],["frame"]]})
+mm_query({"op":"batch","queries":[{"op":"tree"},{"op":"status"}]})
+mm_exec({"commands":[["save","BayWorld",{"ifRev":1}]]})
+```
+
+**B refines** · Use Pine's own rev, even if the library cursor is higher.
+
+```text
+mm_exec({"commands":[["mat","green","#42794c"],["paint","crown","green"]]})
+mm_exec({"commands":[["save","Pine",{"ifRev":2}]]})
+```
+
+**A verifies** · With this save order, `tree.links` should show @Pine at rev 5 and @Hut at rev 3. Check that the crown is green and `components` still reports scale [1.2,1.2,1.2]. The level does not need another save for this source update. If unchanged, exit Play, check status.linkError, active project and link mode. A fixed copy with live:false stays fixed.
+
+```text
+mm_query({"op":"batch","queries":[{"op":"tree"},{"op":"components","id":"tree"},{"op":"status"}]})
+mm_view({"commands":[["controller"]]})
+mm_view({"commands":[["controller",false]]})
+```
+
+Inspect Play before exiting. The hut should be on the left and the green pine on the right. This example tests placement and movement on terrain. Add colliders to solid props for collision tests.
+
+Related · [multi_agent](#multi_agent) · [scenes](#scenes) · [terrain](#terrain)
+
 ## Projects
+
+For the architecture see `multi_agent`. For an optional walkthrough see `team_example`.
 
 A project is a named browser library. Each tab owns its open scenes, camera and undo history. Share saved assets across tabs on the same origin and browser storage partition. Confirm access with a unique saved asset before splitting work across chats.
 
-1. Query `{"op":"projects"}` for active and available names. Run `mm_exec({"commands":[["useProject","Island"]]})` alone in each tab to create or join. Names are case-sensitive (1–64 characters). Returns project and current rev. Selection persists in this tab across reloads when session storage is available. Use null to return to the original library. Switching keeps the current scene. Start fresh for unrelated work. `project` is texture projection.
-2. Agree on scale, origin and unique asset names. One writer per asset. Save with `[["save","Pine"]]` after visual review. To update, keep the asset rev from save or query `{"op":"assets","id":"@Pine"}` before editing. Send `[["save","Pine",{"ifRev":3}]]`. On conflict inspect the latest asset and reconcile or save under a new name. Named projects reject blind replacement, including file imports.
-3. Coordinator owns the level. Query `{"op":"assets"}` for the library and keep its rev. Query `{"op":"assets","since":3}` for new or changed names. Follow returned rev while more is true, keeping filters fixed. Use this cursor only for the same project and filters. No offset or @ lookup with since. The asset browser refreshes on saves. WebMCP clients query for changes.
+1. Query `{"op":"projects"}` for active and available names. Run `mm_exec({"commands":[["useProject","Island"]]})` alone in each tab to create or join. Names are case-sensitive (1–64 characters). Returns project, current rev and any explicit draftLabel. The optional third field labels this tab’s live draft (1–40 characters, default Tab + short ID). Pass false to hide it or a string to resume. Selection and label survive reloads with session storage. Switching libraries resets the label. The default library never shares drafts. Use null to return to the original library. Switching keeps the current scene. Start fresh for unrelated work. `project` is texture projection.
+2. Save with `[["save","Pine"]]` after visual review. To update, keep the asset rev from save or query `{"op":"assets","id":"@Pine"}` before editing. Send `[["save","Pine",{"ifRev":3}]]`. On conflict inspect the latest asset and reconcile or save under a new name. Named projects reject blind replacement, including file imports.
+3. Query `{"op":"assets"}` for the library and keep its rev. Query `{"op":"assets","since":3}` for new or changed names. Follow returned rev while more is true, keeping filters fixed. Use this cursor only for the same project and filters. No offset or @ lookup with since. The asset browser refreshes on saves. WebMCP clients query for changes.
 4. Compose in an empty tab with `[["scene","World"],["instance","@Pine","tree"],["frame"]]`. Save the level separately. Linked instance and scatter sources update after successful saves. Play Mode defers updates until exit. Switching libraries pauses foreign links. Saving into another library embeds those versions. Check tree for links and status.linkError if an update fails. Fix the source and save again. The last valid level stays visible.
 5. For portable delivery export .minimesh or recipe. They freeze the current versions and include dependencies. For many identical static props, ordinary instances batch automatically when compatible. Prefer scatter for large decorative populations.
 
-Related · [library](#library) · [scenes](#scenes)
+Related · [multi_agent](#multi_agent) · [library](#library) · [scenes](#scenes)
 
 ## Library
 
-1. Search first via `mm_query({"op":"assets","kind":"model","id":"pine"})`. Both filters optional. Kinds model, scene, texture, material, animation. Returns rev, open scene names and up to 40 saved [name,kind,triangles?,size?] or [name,kind,partCount]. Pass next as offset. Use id `@pine` for details. Humans browse with B. Viewing previews leaves the editor unchanged.
-2. Use @name directly in a batch. For example, with pine and bark saved and a named level active, send `[["instance","@pine","a",[2,0,3]],["add","a","snap"],["mesh","log","box"],["paint","log","@bark"],["frame"]]`. Use a model or scene with instance, a static model with scatter, a material with paint, mat, layer or terrain, a texture in bitmap slots. Instances and scatter follow saved models and scenes (see projects). Standalone materials, clips and textures are copied on use.
+1. Search first via `mm_query({"op":"assets","kind":"model","id":"pine"})`. Both filters optional. Kinds model, scene, texture, material, animation, behavior. Returns rev, open scene names and up to 40 saved [name,kind,triangles?,size?] or [name,kind,partCount]. Pass next as offset. Use id `@pine` for details. Live drafts are view-only. Wait for save before using @name.
+2. Use @name directly in a batch. For example, with pine and bark saved and a named level active, send `[["instance","@pine","a",[2,0,3]],["add","a","snap"],["mesh","log","box"],["paint","log","@bark"],["frame"]]`. Use a model or scene with instance, a static model with scatter, a material with paint, mat, layer or terrain, a texture in bitmap slots. Use add with a saved behavior. Instances, scatter and behaviors follow saves (see projects). Standalone materials, clips and textures are copied on use.
 3. Save with `["save","Park v1"]` or select one material or base clip via `["save","bark",{"material":"wood"}]` or `["save","wave",{"clip":"Wave"}]`. Use `["retarget","@wave","Greet",{}]` on a compatible rig. Update with {ifRev} (see projects). Only the default library supports unconditional replace:true or true.
 4. `["open","Park v1"]` replaces the open scenes. Undo restores it. `["open","pine","Tree"]` adds a single scene to your named project. For a multi-scene prefab prefer instance. Use plain names with save/open, @name in reference slots. Use save, open and import alone in mm_exec.
+
+**Asset browser** · B toggles the panel below the views. Drag its divider to resize. Search by name or author label, or filter by Live drafts. Move across a model or scene to orbit. Click to enlarge, drag to orbit and scroll to zoom. Esc closes the preview. The editor camera and history stay unchanged.
+
+Drafts refresh after edits while the author tab is responsive. Only the inspected card renders interactive views. Saved scenes preview source geometry without running optimization, baking or animation. See `multi_agent` for sharing.
 
 **Local files** · Use only authorized files. Send `mm_view({"commands":[["files"]]})` to arm the next logo click. Use the harness file chooser on the MiniMesh image, select all files together (96 MiB). Without file access ask for help. No server or base64 in tool calls.
 
@@ -580,7 +783,38 @@ Related · [projects](#projects) · [scenes](#scenes) · [export](#export)
 - Tune a component by replacing its options, e.g. `["add","kart","drive",{"accel":10}]`. Omitted fields reset to defaults. A preset replaces controller components on that node. `remove id component` detaches one. Finish the replacement in the same batch.
 - Extend by composing base nodes. For a shoulder camera, use `[["remove","player","orbit"],["node","pivot","player",[0.3,0.2,0]],["add","pivot","orbit",{"fov":60}]]`. Attach trigger nodes and `on` actions for gameplay. Save reusable assemblies as named scenes. Use one input, one motor (motor, flight or drive) and one camera (orbit, or eyes for characters). Character motors also require animator. New component implementations require source code.
 
-Related · [scenes](#scenes) · [controller](#controller)
+**Reuse a hierarchy** · For logic alone see `behaviors`. To package a player node too, in an empty tab, run `[["scene","Scout"],["node","body"],["add","body","firstPerson",{"eyes":{"fov":80}}]]`, then `["save","Scout"]` alone. In a named level without a controller, use `["instance","@Scout","visitor"]`. No geometry is required. To change the shared field of view, run `["add","body","eyes",{"fov":85}]` in the source tab and save Scout with its current ifRev. Linked levels follow the save. Use `live:false` when placing a fixed copy.
+
+Related · [behaviors](#behaviors) · [scenes](#scenes) · [controller](#controller)
+
+## Behaviors
+
+Use a Behavior to attach reusable logic to an existing node. Use a scene for a hierarchy, terrain or geometry. Built-ins and saved behaviors expand to the same base components.
+
+**Find** · Query `nodes` for component and preset names, `assets` with `kind:"behavior"` for saved assets. Query `nodes` with `id:"firstPerson"` or `id:"@Scout"` for defaults, use and extend. Query a base like `motor` for units and limits.
+
+**Make and use** · Start in an empty tab. Run each save alone. First person works without a rig.
+
+```text
+mm_exec({"commands":[["save","Scout",{"behavior":{"base":"firstPerson","motor":{"jump":4},"eyes":{"fov":80}}}]]})
+mm_exec({"commands":[["scene","Level"],["node","player"],["add","player","@Scout",{"speed":6}]]})
+mm_query({"op":"components","id":"player"})
+```
+
+- **Compose** · The definition is a dictionary of base components and their settings. Start from scratch or fork a preset or @behavior with `base`. A fork copies its base once. Merge settings by field, drop a component with null. For example `{"base":"@Scout","eyes":null,"orbit":{"distance":4}}` needs a character with clips. One motor and camera per level. Partial assemblies work when the batch completes the controller.
+- **Tune** · Options on add override defaults for that node. Use short unique fields like speed or fov, or nested options like `{"motor":{"step":0.2}}`. Reapply the same @name with the complete local overrides to replace them. Use `["remove","player","@Scout"]` to detach a linked assembly. Editing a member directly makes that assembly local. Separate behaviors on one node need distinct components.
+- **Publish** · To change shared defaults, query `nodes` with `id:"@Scout"`, then use its rev, e.g. `["save","Scout",{"ifRev":3,"behavior":{"base":"@Scout","eyes":{"fov":85}}}]`. Linked instances retain overrides. Check `tree` for revisions and `status.linkError` on failed refresh. Pass `live:false` in add options to pin. Recipes and portable projects contain the resolved components.
+
+**Signals** · A reusable proximity switch can operate a different door in each instance. Create the target first.
+
+```text
+mm_exec({"commands":[["save","Lift",{"behavior":{"trigger":{"radius":2},"on":[["enter",["move","$target",[0,3,0]]],["exit",["move","$target",[0,-3,0]]]]}}]]})
+mm_exec({"commands":[["node","door"],["node","zone"],["add","zone","@Lift",{"target":"door"}]]})
+```
+
+Use enter/exit with trigger or jump/land with motor. Actions are move by XYZ or show with a boolean. $target binds to one local node. $self addresses the owner where allowed. Signals cannot move or hide the player, terrain or gym. Supplying on replaces the list. Use ordinary on for extra local actions. New algorithms require engine components. Behaviors contain data only.
+
+Related · [nodes](#nodes) · [scenes](#scenes) · [projects](#projects)
 
 ## Controller
 
@@ -598,7 +832,7 @@ Related · [nodes](#nodes) · [motion](#motion) · [terrain](#terrain)
 
 ## Examples
 
-Send each example as a separate mm_exec input in a fresh tab.
+For examples by tool, pass the tool name as the mm_help topic. Send each modeling example as a separate mm_exec input in a fresh tab.
 
 In an empty scene, a smooth symmetric character with recessed eyes and a polygon base:
 
@@ -620,7 +854,7 @@ Use `mm_export({"format":"glb","name":"Model"})`. Name is an optional filename s
 
 - **Portable project** · `minimesh` embeds dependencies in a compact archive. Best for levels, terrain and transferring work. Reopen via `library`.
 - **Editable JSON** · `recipe` keeps the construction sequence. Same-origin image paths still need their files. Add `"compact":true` for current cages, fields, used finishes, sheets, motion, scenes and asset settings without history. Explicit cages can be larger. JS/CLI equivalent `["recipe","compact"]`.
-- **Game model** · `glb` binary or `gltf` self-contained JSON. From a level, query `tree` and switch to the actual model scene via `["scene","Hero"]` first. For imported models use editable mode before optimizing. Save a separate recipe for authoring.
+- **Game model** · `glb` binary or `gltf` self-contained JSON. From a level, query `tree`. Switch to a local model via `["scene","Hero"]`. For a live link like @Hero, join the same project in a fresh tab and run `["open","Hero"]` alone. For imported models use editable mode before optimizing. Save a separate recipe for authoring.
 
 **Optimization** · Set `["asset",{"triangles":20000}]` on a source model via mm_exec. Instances share optimized geometry. Edits rebuild it. Recipes preserve settings. Remove with `["asset",null]`. Exports inherit settings. Passing options to mm_export replaces them for one file. Source geometry, weights and morph IDs stay editable.
 

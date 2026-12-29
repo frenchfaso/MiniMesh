@@ -395,6 +395,15 @@ export function rebuild(state, previous, triangles) {
     const count = swapLeaf(state, previous, triangles)
     if (count !== undefined) return count
   }
+  return buildScene(state, previous)
+}
+
+// Assemble a separate hierarchy for the asset browser. No editor resources,
+// playback state, undo history or optimization jobs are touched.
+export function previewScene(state) {
+  return buildScene(state, undefined, true)
+}
+function buildScene(state, previous, preview = false) {
   const defs = new Set()
   function visit(def) {
     if (!def || defs.has(def)) return
@@ -406,7 +415,7 @@ export function rebuild(state, previous, triangles) {
   }
   if (state.active) visit(state.scenes.get(state.active))
   const external = [...defs].filter((def) => def.source)
-  if (!external.length) return assemble(state, new Map(), previous)
+  if (!external.length) return assemble(state, new Map(), previous, preview)
   return import('../assets/external.js').then(async ({ externalModel }) => {
     const ready = new Map()
     try {
@@ -415,10 +424,10 @@ export function rebuild(state, previous, triangles) {
       for (const m of ready.values()) m.dispose()
       throw error
     }
-    return assemble(state, ready, previous)
+    return assemble(state, ready, previous, preview)
   })
 }
-function assemble(state, ready, previousState) {
+function assemble(state, ready, previousState, preview) {
   const models = new Map(ready),
     copies = [],
     mounts = []
@@ -431,6 +440,7 @@ function assemble(state, ready, previousState) {
   // buffers, cloning only the placement objects into the staged graph.
   const retained = new Set()
   const reusable =
+    !preview &&
     composed &&
     current?.byDef &&
     current.sheets?.size === state.sheets.size &&
@@ -442,7 +452,10 @@ function assemble(state, ready, previousState) {
         models.set(def, previous)
         retained.add(previous)
       } else
-        models.set(def, compileModel(def, state.images, composed ? null : current, state.sheets))
+        models.set(
+          def,
+          compileModel(def, state.images, composed || preview ? null : current, state.sheets),
+        )
     }
     return models.get(def)
   }
@@ -454,7 +467,7 @@ function assemble(state, ready, previousState) {
     const mounted = new Map()
     const a = model.mount(parent, copy || retained.has(model), mounted)
     if (retained.has(model)) for (const { obj } of mounted.values()) if (obj) obj.visible = true
-    if (def.asset || model.context.recipes.some((p) => p.auto))
+    if (!preview && (def.asset || model.context.recipes.some((p) => p.auto)))
       mounts.push({
         model,
         meshes: [...mounted.values()].map((m) => m.obj).filter(Boolean),
@@ -514,9 +527,9 @@ function assemble(state, ready, previousState) {
       mount(main)
       if (state.active) next = instantiate(state, () => null)
     }
-    const assets = [...models].filter(
-      ([def, model]) => def.asset || model.context.recipes.some((p) => p.auto),
-    )
+    const assets = preview
+      ? []
+      : [...models].filter(([def, model]) => def.asset || model.context.recipes.some((p) => p.auto))
     if (assets.length || next?.land) return prepare(assets)
   } catch (error) {
     dispose(current)
@@ -550,6 +563,11 @@ function assemble(state, ready, previousState) {
   }
   function publish(placements) {
     const model = models.get(main)
+    if (preview) {
+      const root = composed ? next.root : new T.Group()
+      if (!composed) model.mount(root, false, new Map())
+      return { root, dispose }
+    }
     if (previousState && playback.playing) {
       dispose(current)
       throw Error('Update deferred until Play ends')

@@ -319,7 +319,7 @@ export function createPlayMode({
     const down = !!pad?.buttons[9]?.pressed
     const rising = down && !previousStart
     previousStart = down
-    if (rising && !help.open && !document.querySelector('#library')?.open && document.hasFocus())
+    if (rising && !help.open && !document.querySelector('#inspect')?.open && document.hasFocus())
       toggleMode()
   }
   // Wait for Start only while a supported pad and playable scene exist.
@@ -615,14 +615,14 @@ export function createPlayMode({
       if (
         toggle.hidden ||
         help.open ||
-        document.querySelector('#library')?.open ||
+        document.querySelector('#inspect')?.open ||
         e.defaultPrevented ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
         e.isComposing ||
         e.target.isContentEditable ||
-        e.target.closest('input, textarea, select')
+        e.target.closest('input, textarea, select, #divider')
       )
         return
       if ((e.code === 'Enter' && !e.target.closest('button')) || (player && e.code === 'Escape')) {

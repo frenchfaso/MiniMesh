@@ -28,6 +28,14 @@ Drag in perspective to orbit. Drag in an orthographic view to pan. Middle or rig
 | `+`, `-`, arrows | Zoom or pan under the pointer |
 | `Shift+arrows` | Orbit in perspective |
 
+## MiniMesh Runtime
+
+Test default Play and review any JS behaviors before distributing them. Use `mm_export({"format":"game","name":"Demo"})`. Extract Demo.zip and serve the folder over HTTPS or localhost. The archive includes the game code and assets, so check that you can share them. Keep the license files with the build. Keep a separate .minimesh project for editing.
+
+The exported page loads `minimesh-player.js`. For a custom page in the same folder, size a canvas with CSS and call `play(canvas, onExit)` from a user gesture. It returns a stop function. For custom input, `launchGame(canvas, bytes, {onError})` takes ownership of a Uint8Array containing game.bin. Call `run.tick(seconds, standardGamepad, keyboardCodes, [dragX, dragY], zoom)` once per animation frame. Drag is in radians. All arguments after seconds are optional. Inspect `run.info`, await `run.query(["components","player"])` or call `run.stop()`. Serve matching versions of both bundles and game.bin together.
+
+Editor Play and standalone games run the same `minimesh-runtime.js` worker. An opaque sandbox hosts each worker with network access blocked. The worker owns the active Three.js scene, controller, scripts, animation and OffscreenCanvas renderer. The host forwards input and presents transferred frames with one in flight. Shipping builds transfer the compressed game once. Editor Play skips compression, copies reachable buffers once and pauses editor rendering. Authoring data stays in memory so Esc and worker failures can restore the scene. The standalone build contains no editor, project database or WebMCP bridge. It requires OffscreenCanvas, ImageBitmap rendering and WebGPU or WebGL2.
+
 ## Play Mode
 
 With a character and animation clips loaded, press **Enter**, press **Start** on a supported gamepad, or click Play. A terrain can also be explored without a character. Focus the tab and press a controller button to let the browser detect it. Press **Esc** to return to your original view. Leaving the gym stops playback and restores the modeling pose. The course exists only during the test, so it never affects editor framing. A standalone character uses in-place clips. A composed level moves only the player subtree.
@@ -38,7 +46,7 @@ A project stores named definitions in one recipe. Switch with `scene`, reuse wit
 
 Use [scenes](minimesh.md#scenes) and [nodes](minimesh.md#nodes) for examples. The four presets expand into ordinary components. One player can control a level. Third person requires an animated MiniMesh character. First person also works on an empty node. The car uses arcade steering and the gym's collision solver. Free flight ignores obstacles.
 
-To extend a controller, replace a component or attach a child pivot, trigger or signal through WebMCP. To implement a new behavior in source, define its parameters in `src/scene/nodes.js`, compose it in `src/scene/runtime.js` and connect its simulation in `src/viewport/play-mode.js`. Keep device profiles separate from movement rules. Cover defaults, overrides, reset and recipe replay in tests.
+To extend a controller, replace a component or attach a child pivot, trigger or signal through WebMCP. To implement a new behavior in source, define its parameters in `src/scene/nodes.js`, compose it in `src/scene/runtime.js` and connect its simulation in `src/runtime/player.js`. Keep device profiles separate from movement rules. Cover defaults, overrides, reset and recipe replay in tests.
 
 ### Third-person controls
 
@@ -66,7 +74,7 @@ Approach a step, narrow barrier or platform head-on for automatic traversal. Jum
 
 For a high drop, select the drop lane and run forward. With a RollLand clip and sufficient speed the motor checks the entire landing path before committing to a shoulder roll. Low momentum or an obstruction keeps the regular impact recovery.
 
-The reusable `CharacterMotor` in `src/animation/motor.js` takes a course with axis-aligned blocks (`x, z, width, depth, height` in body heights), optional limits and a stair flight. `Gym` supplies the example course and spawn points. The motor selects the action from obstacle height, width and clearance. Play Mode samples clips against progress through that action, descent speed or landing impact. It adjusts compatible biped rigs for stance, slopes, stairs and ledges. Clips are exportable. Course geometry and runtime corrections stay out of exports.
+The reusable `CharacterMotor` in `src/animation/motor.js` takes a course with axis-aligned blocks (`x, z, width, depth, height` in body heights), optional limits and a stair flight. `Gym` supplies the example course and spawn points. The motor selects the action from obstacle height, width and clearance. Play Mode samples clips against progress through that action, descent speed or landing impact. It adjusts compatible biped rigs for stance, slopes, stairs and ledges. Clips are exportable. Course geometry and runtime corrections stay out of GLB and glTF exports.
 
 Use `["controller",{"gym":false}]` for an empty stage. See [controller](minimesh.md#controller) for clip and speed overrides.
 

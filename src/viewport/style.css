@@ -246,6 +246,7 @@ main[data-sheet] > * {
 }
 
 #controller .stop,
+.in-play #render,
 .in-play #controller .run,
 .in-play main canvas,
 .in-play .expand,

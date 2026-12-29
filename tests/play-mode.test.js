@@ -1,3 +1,4 @@
+import { createPlayer } from '../src/runtime/player.js'
 import { generate } from '../src/terrain/field.js'
 import { worldSurface } from '../src/terrain/world.js'
 import test from 'node:test'
@@ -66,6 +67,7 @@ test('gamepad Start, sticks, action, disconnection, remap and exit restore scene
   const target = new Vector3(1, 1, 1)
   let project
   const mode = createPlayMode({
+    session: createPlayer,
     graph: () => project,
     views: [{ camera, target }],
     world,

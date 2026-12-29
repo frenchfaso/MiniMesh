@@ -1,3 +1,4 @@
+import { runtimeSession } from './session.js'
 import { localURL } from './images.js'
 import { inspectionMap } from './inspection.js'
 import { createAssets } from '../assets/runtime.js'
@@ -405,10 +406,9 @@ function render() {
   if (stageWidth !== stage.clientWidth || stageHeight !== stage.clientHeight) resize()
   if (!stageWidth || !stageHeight) return
   playback.begin()
+  if (playback.playing) return
   gameAssets.draw(views.find((v) => !v.el.hidden).camera, renderViews)
 }
-const outdoorSky = new T.Color(0xb7d4ee)
-const mist = new T.FogExp2(outdoorSky, 0.0035)
 function renderViews() {
   renderer.setScissorTest(false)
   renderer.clear()
@@ -420,21 +420,12 @@ function renderViews() {
     if (el.hidden || w <= 0 || h <= 0) continue
     camera.updateMatrixWorld()
     playback.terrainView(v)
-    if (!playback.playing) guide(v)
+    guide(v)
     // Three r188 uses the upper left on both WebGPU and WebGL2.
     renderer.setViewport(el.offsetLeft, el.offsetTop, w, h)
     renderer.setScissor(el.offsetLeft, el.offsetTop, w, h)
     playback.onion(renderer, scene, camera)
-    const outdoors = playback.outdoors && playback.playing
-    if (outdoors) {
-      scene.background = outdoorSky
-      scene.fog = mist
-    }
-    try {
-      drawView(renderer, scene, world, outdoors ? { ...v, style: defaultStyle() } : v, updatedWires)
-    } finally {
-      if (outdoors) scene.background = scene.fog = null
-    }
+    drawView(renderer, scene, world, v, updatedWires)
     playback.drawDebug(camera, el.offsetLeft, el.offsetTop, w, h)
   }
 }
@@ -576,7 +567,7 @@ function studioMap() {
   return lighting.texture
 }
 
-export async function setup() {
+export async function setup(capture) {
   specs.forEach(([key, home], i) => {
     const el = document.createElement('section')
     el.setAttribute('aria-label', key)
@@ -629,6 +620,49 @@ export async function setup() {
     },
   })
   layout('quad')
-  playback.connect({ world, layout, status })
+  playback.connect({
+    world,
+    layout,
+    status,
+    session: (options) =>
+      runtimeSession({ ...options, suspend, capture: () => capture(gameView()) }),
+  })
   new ResizeObserver(resize).observe(stage)
+}
+
+// Release resident draw resources while the play worker owns the GPU. Keep
+// CPU authoring data for instant recovery, including after a worker timeout.
+function suspend() {
+  const resources = new Set()
+  world.traverse((o) => {
+    if (o.geometry) resources.add(o.geometry)
+    if (o.material)
+      for (const m of [o.material].flat()) {
+        resources.add(m)
+        for (const value of Object.values(m)) if (value?.isTexture) resources.add(value)
+      }
+  })
+  for (const r of resources) {
+    r.dispose()
+    if (r.isTexture) r.needsUpdate = true
+  }
+}
+
+export function gameView() {
+  const { camera, target } = views[0]
+  return {
+    position: camera.position.toArray(),
+    rotation: camera.quaternion.toArray(),
+    fov: camera.fov,
+    near: camera.near,
+    far: camera.far,
+    target: target.toArray(),
+    lights: [sun, rim, sky].map((o) => {
+      o.updateMatrix()
+      return o.toJSON().object
+    }),
+    environment: scene.environment === lighting?.texture ? null : scene.environment,
+    intensity: scene.environmentIntensity,
+    yaw: scene.environmentRotation.y,
+  }
 }

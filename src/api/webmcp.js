@@ -60,6 +60,14 @@ async function exportFile(
   const file = name + '.' + (format === 'recipe' ? 'json' : format)
   const custom =
     triangles !== undefined || lods !== undefined || textures !== undefined || density !== undefined
+  if (format === 'game') {
+    if (custom || compact !== undefined) throw Error('Game uses the scene asset settings')
+    const packet = await run(['file', 'game'])
+    const { gameArchive } = await import('../assets/game.js')
+    const blob = await gameArchive(packet)
+    await save(name + '.zip', blob)
+    return { downloadRequested: name + '.zip', bytes: blob.size }
+  }
   if (format === 'minimesh') {
     if (custom || compact !== undefined) throw Error('MiniMesh archives use compact scene data')
     const { pack } = await import('../assets/package.js')
@@ -322,7 +330,7 @@ export function toolsFor(run, guide, save = download, painted) {
     ),
     tool(
       'mm_export',
-      'Download animated GLB/glTF models or editable minimesh/recipe levels. Inherit asset settings or set triangle budget, texture bake or explicit LODs. See mm_help topic mm_export. Verify download.',
+      'Download a playable game ZIP, animated GLB/glTF or editable minimesh/recipe. Inherit asset settings or set triangle budget, texture bake or explicit LODs. See mm_help topic mm_export. Verify download.',
       {
         async: background,
         compact: {

@@ -17,7 +17,10 @@ import { top } from '../animation/motor.js'
 
 // Course coordinates are measured in character heights.
 function texture(w, h, paint) {
-  const canvas = document.createElement('canvas')
+  const canvas =
+    typeof OffscreenCanvas === 'undefined'
+      ? document.createElement('canvas')
+      : new OffscreenCanvas(w, h)
   canvas.width = w
   canvas.height = h
   paint(canvas.getContext('2d'))

@@ -20,6 +20,7 @@ export function navigation(
     const { camera, el } = v
     const controls = new OrbitControls(camera, el)
     orbit.set(v, controls)
+    v.controls=controls
     controls.target = v.target
     controls.zoomToCursor = true
     controls.minDistance = 0.025

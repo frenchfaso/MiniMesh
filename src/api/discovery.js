@@ -52,6 +52,7 @@ export const tasks = [
   ['projects', 'useProject projects assets', 'Share a project library across tabs', 'new workspace team parallel agents collaborate collaboration shared level sync changes revisions since conflicts'],
   ['library', 'files import', 'Stage local files and import assets', 'load upload external images textures models glb obj fbx'],
   ['library', 'assets save open', 'Find, store or reopen local projects', 'library reuse persist search browser'],
+  ['export', 'game', 'Ship a playable game ZIP', 'standalone runtime site deploy hosting publish browser web build'],
   ['export', 'minimesh recipe', 'Export an editable level or portable project', 'backup transfer download json archive world scene'],
   ['export', 'glb gltf', 'Export an animated game model', 'download bake baking texture atlas animation'],
   ['export', 'asset lod', 'Optimize triangle budgets and preview levels', 'reduce count simplify decimate lods game low poly meshoptimizer'],

@@ -3,11 +3,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { useProject } from '../src/assets/projects.js'
-import { staticBatches } from '../src/assets/instances.js'
 import { catalog } from '../src/scene/nodes.js'
 import { authorize, authored, inspectScripts } from '../src/runtime/permissions.js'
 import { simulation } from '../src/runtime/simulation.js'
-import { playBridge } from '../src/runtime/bridge.js'
 import { standard } from '../src/runtime/standard.js'
 
 test('review is scoped to exact source and project, and partial approvals do not stick', async () => {
@@ -90,11 +88,13 @@ test('each attachment gets private state, shared events, fixed steps and reverse
   }
   const game = simulation(
     THREE,
-    objects,
+    objects[0],
+    objects[1],
     new Map([['left', objects[2]]]),
-    [2, 3].map((index) => ({ index, factory, params: { speed: index } })),
+    [2, 3].map((index) => ({ object: objects[index], factory, params: { speed: index } })),
   )
-  assert.deepEqual(game.tick(0.04, { keys: new Set(['KeyA']) }, [[2, 'land']]), { speed: 2 })
+  objects[2].dispatchEvent({ type: 'land' })
+  assert.deepEqual(game.tick(0.04, { keys: new Set(['KeyA']) }), { speed: 2 })
   assert.deepEqual(objects[2].position.toArray(), [2 / 30, 0.04, 0])
   assert.deepEqual(objects[3].position.toArray(), [0.1, 0.04, 0])
   game.dispose()
@@ -105,7 +105,7 @@ test('each attachment gets private state, shared events, fixed steps and reverse
 test('startup and frame errors identify the module and hook', () => {
   let disposed = 0
   const load = (hooks) =>
-    simulation(THREE, [], new Map(), [
+    simulation(THREE, null, null, new Map(), [
       {
         name: '@Fault on a',
         factory: () => ({
@@ -130,73 +130,4 @@ test('startup and frame errors identify the module and hook', () => {
   assert.throws(() => game.tick(0.01, {}, []), /@Fault on a update: Hooks must be synchronous/)
   game.dispose()
   assert.equal(disposed, 2)
-})
-
-const packet = (patch) => ({ updates: [], add: [], remove: [], controls: {}, ...patch })
-test('Play mirrors transforms, generated meshes and signals, validates output and reclaims resources', () => {
-  const root = new THREE.Group(),
-    object = new THREE.Group(),
-    camera = new THREE.PerspectiveCamera(42)
-  root.add(object)
-  const bridge = playBridge(
-    { root, nodes: new Map([['a', { object }]]), scripts: [{ object, path: 'a' }] },
-    camera,
-  )
-  assert.equal(bridge.entries[0].index, 2)
-  object.dispatchEvent({ type: 'jump' })
-  assert.deepEqual(bridge.events, [[2, 'jump']])
-  object.position.x = 5
-  const [[id, pose]] = bridge.changes()
-  assert.equal(id, 2)
-  pose[0] = 7
-  const geometry = { position: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), color: 0xabcdef }
-  bridge.receive(packet({ updates: [[2, pose]], add: [[3, 2, geometry]] }))
-  assert.equal(object.position.x, 7)
-  const mesh = object.children[0]
-  assert.equal(mesh.material.color.getHex(), 0xabcdef)
-  let disposed = 0
-  for (const obj of [mesh.material, mesh.geometry])
-    obj.addEventListener('dispose', () => disposed++)
-  assert.deepEqual(bridge.changes(), [])
-  for (const change of [
-    { updates: [[2, [NaN, ...pose.slice(1)]]] },
-    { updates: [[1, [...pose, 199, 1]]] },
-    { add: [[4, 2, { ...geometry, index: new Uint16Array([0, 1, 42]) }]] },
-    { add: [[4, 2, { source: 42 }]] },
-    { controls: { steer: Infinity } },
-    { controls: { unknown: 1 } },
-  ])
-    assert.throws(() => bridge.receive(packet(change)))
-  bridge.dispose()
-  assert.equal(disposed, 2)
-  assert.equal(object.position.x, 0)
-  assert.equal(object.children.length, 0)
-  object.dispatchEvent({ type: 'jump' })
-  assert.equal(bridge.events.length, 1)
-})
-
-test('only moving branches leave static batches during scripted Play', () => {
-  const root = new THREE.Group(),
-    graph = { root, nodes: new Map(), scripts: [], dynamic: new Set() }
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
-  const instances = ['a', 'b', 'c'].map((name) => {
-    const object = new THREE.Group(),
-      obj = mesh.clone()
-    graph.nodes.set(name, { object })
-    root.add(object)
-    object.add(obj)
-    return { cache: new Map([[name, { obj }]]) }
-  })
-  const batches = (graph.batches = staticBatches(graph, instances))
-  const bridge = playBridge(graph, new THREE.PerspectiveCamera())
-  const t = bridge.records[2][3].slice()
-  t[0] = 4
-  bridge.receive(packet({ updates: [[2, t]] }))
-  assert.equal(batches.stats().instancing.surfaces, 2)
-  assert.equal(graph.nodes.get('a').object.children[0].visible, true)
-  assert.deepEqual(bridge.changes(), [])
-  bridge.dispose()
-  assert.equal(batches.stats().instancing.surfaces, 3)
-  assert.equal(graph.nodes.get('a').object.position.x, 0)
-  batches.dispose()
 })

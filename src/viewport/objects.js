@@ -1,3 +1,7 @@
+import { commandError } from '../api/commands.js'
+import { authorize } from '../runtime/permissions.js'
+import { validatePlay } from '../runtime/options.js'
+import { compileGame } from './compile.js'
 import { isLevel } from '../scene/nodes.js'
 import { uvWarnings } from '../surface/check.js'
 import { cellPath, channelPath, imagePaths, rectangles } from '../surface/sheets.js'
@@ -111,6 +115,13 @@ export function geometryWarnings() {
     })
   }
   return warnings
+}
+export function captureGame(state, view, shipping = false) {
+  if (shipping) {
+    authorize(graph?.scripts ?? [])
+    validatePlay(isLevel(state) ? graph : null, playback.animation, {})
+  }
+  return compileGame(state, current, graph, view)
 }
 export function graphQuery(op, id) {
   if (op === 'scripts') return graph?.scripts ?? []
@@ -292,7 +303,7 @@ function compileModel({ items, palette, motion }, images, previous, sheets) {
       const sources = new Map()
       for (const [key, { obj }] of next)
         if (obj) sources.set(key.startsWith('g:') ? '@' + obj.name : obj.name, obj)
-      animation = new Animation(sources, motion)
+      animation = new Animation(sources, motion, commandError)
     }
   } catch (err) {
     disposeUnused(next, cache)
@@ -315,7 +326,7 @@ function compileModel({ items, palette, motion }, images, previous, sheets) {
     triangles,
     mount(parent, copy, mounted) {
       if (animation) {
-        const a = copy ? new Animation(animation.rig.source, motion) : animation
+        const a = copy ? new Animation(animation.rig.source, motion, commandError) : animation
         parent.add(a.rig.root)
         for (const [key, { obj }] of next)
           mounted.set(key, {
@@ -601,7 +612,6 @@ function assemble(state, ready, previousState, preview) {
     playback.install(
       next?.actor?.animation ?? model.animation ?? (motions.length === 1 ? motions[0] : null),
       composed ? next : null,
-      motions,
     )
     invalidate()
     return triangles

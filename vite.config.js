@@ -1,3 +1,4 @@
+import { runtime } from './tools/runtime.js'
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { bridge } from './tools/bridge.js'
@@ -34,6 +35,7 @@ export default defineConfig({
   resolve: { alias: [{ find: /^three$/, replacement: 'three/webgpu' }] },
   plugins: [
     bridge,
+    runtime(),
     {
       name: 'site-documents',
       configureServer(server) {

@@ -10,4 +10,6 @@ Blend soft shapes, bevel hard edges and bring characters to life. MiniMesh runs 
 
 Press **Enter** to explore a terrain or test a controller, **Esc** to return and **B** to browse assets and watch live project drafts. Each tab starts empty. Ask your agent to save locally before reloading or export a portable `.minimesh` project.
 
+Ready to share? Ask for a **game ZIP**, unzip it and host it on a static site. [MiniMesh Runtime](docs/development.md#minimesh-runtime) plays it without the editor.
+
 [Agent guide](docs/minimesh.md) · [Run locally](docs/development.md) · [MIT](LICENSE)

@@ -639,10 +639,12 @@ test('mm_help reads the manual without touching the scene and all related topics
   assert.match(h.execute({ commands: 'glb' }), /mm_export/)
 })
 
-test('each registered tool leads to focused examples that pass its own WebMCP entry point', async () => {
+test('each registered tool leads to focused examples that pass its own WebMCP entry point', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (path) => new Response('data for ' + path))
   const saved = []
   const api = tools(
     (input) => {
+      if (input[0] === 'file' && input[1] === 'game') return { images: new Map() }
       if (input[0] === 'file') return { data: new ArrayBuffer(4) }
       if (input === 'recipe' || input[0] === 'recipe') return [['clear']]
       if (['mesh', 'sphere'].includes(input[0]?.[0])) {
@@ -670,7 +672,13 @@ test('each registered tool leads to focused examples that pass its own WebMCP en
       await tool.execute(JSON.parse(json))
     }
   }
-  assert.deepEqual(saved, ['Gate.glb', 'MiniMesh.glb', 'Park.minimesh', 'MiniMesh.json'])
+  assert.deepEqual(saved, [
+    'Gate.glb',
+    'MiniMesh.glb',
+    'Park.zip',
+    'Park.minimesh',
+    'MiniMesh.json',
+  ])
 })
 
 test('multi-agent discovery separates shared state from an optional example', async () => {
@@ -811,4 +819,28 @@ test('scripts are discoverable, source reads are opt-in and examples use existin
   const { mm_query } = tools(() => recipe)
   assert.equal((await mm_query.execute({ op: 'recipe' })).tuples, 1)
   assert.deepEqual(await mm_query.execute({ op: 'recipe', inline: true }), recipe)
+})
+
+test('game export ships the selected runtime and refuses model-only settings', async (t) => {
+  const { unzipSync } = await import('three/addons/libs/fflate.module.js')
+  const { decodeGame } = await import('../src/runtime/package.js')
+  t.mock.method(globalThis, 'fetch', async (path) => new Response('data for ' + path))
+  let archive
+  const source = 'export default () => ({}) // </script>'
+  const { mm_export: x } = tools(
+    (msg) => {
+      assert.deepEqual(msg, ['file', 'game'])
+      return { version: 1, images: new Map(), source }
+    },
+    (name, file) => {
+      archive = file
+    },
+  )
+  await assert.rejects(x.execute({ format: 'game', lods: 2 }), /asset settings/)
+  const result = await x.execute({ format: 'game', name: 'Bay' })
+  assert.equal(result.downloadRequested, 'Bay.zip')
+  const files = unzipSync(new Uint8Array(await archive.arrayBuffer()))
+  assert.ok(files['minimesh-runtime.js'] && files['minimesh-player.js'])
+  assert.ok(!new TextDecoder().decode(files['index.html']).includes(source))
+  assert.equal((await decodeGame(files['game.bin'])).source, source)
 })

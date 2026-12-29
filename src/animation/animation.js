@@ -1,18 +1,9 @@
 import { Vector3 } from 'three'
-import { commandError } from '../api/commands.js'
 import { Rig, position, vec } from './rig.js'
 import { chain, constrain, solve, place } from './solve.js'
 import { driver, poseMap, poseKeys, flipPose } from './curves.js'
 import { mappedName, remap } from './retarget.js'
 import { check, finite, triple, identifier, record, rad, xyz } from './schema.js'
-
-function at(entry, fn) {
-  try {
-    return fn(entry.tuple)
-  } catch (e) {
-    throw commandError(entry.index, entry.tuple, e.message)
-  }
-}
 
 function take(rig) {
   return {
@@ -216,7 +207,19 @@ export class Animation {
   poses = new Map()
   fps = 30
   tolerance = 1e-5
-  constructor(sources, program) {
+  constructor(
+    sources,
+    program,
+    commandError = (i, row, message) => Error('#' + (i + 1) + ' ' + row[0] + ' ' + message),
+  ) {
+    function at(entry, fn) {
+      try {
+        return fn(entry.tuple)
+      } catch (e) {
+        throw commandError(entry.index, entry.tuple, e.message)
+      }
+    }
+
     const rig = (this.rig = new Rig(sources))
     try {
       const setup = new Set(['bone', 'parent', 'pivot', 'autorig', 'skin', 'weights', 'morph'])

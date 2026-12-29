@@ -16,10 +16,7 @@ const ghosts = [0x629eff, 0xffac76].map(
 )
 export function createPlayback(stage, views, invalidate) {
   let afterExit
-  let controller,
-    runtime,
-    imports = [],
-    playStart
+  let controller, runtime
   let animation = null,
     clip = null,
     time = 0,
@@ -41,12 +38,8 @@ export function createPlayback(stage, views, invalidate) {
       animation: () => animation,
       graph: () => runtime,
       onExit: (gym) => {
-        if (gym) clearPlayback()
+        if (gym) stop()
         if (afterExit) queueMicrotask(afterExit)
-        if (playStart !== undefined) {
-          for (const motion of imports) motion.restore(motion.saved)
-          playStart = undefined
-        }
         stamp = performance.now()
         invalidate()
       },
@@ -81,9 +74,8 @@ export function createPlayback(stage, views, invalidate) {
     clearPlayback()
     animation?.reset()
   }
-  function install(next, graph, motions = []) {
+  function install(next, graph) {
     controller?.exit()
-    imports = motions
     runtime = graph
     animation = next
     debug = {}
@@ -179,17 +171,6 @@ export function createPlayback(stage, views, invalidate) {
 
   function begin() {
     if (controller?.tick()) {
-      if (imports.length) {
-        if (playStart === undefined) {
-          playStart = performance.now()
-          for (const motion of imports) motion.saved = motion.capture()
-        }
-        const elapsed = (performance.now() - playStart) / 1000
-        for (const motion of imports) {
-          const c = motion.clips.values().next().value
-          motion.sample(c.name, elapsed % (c.duration || 1))
-        }
-      }
       canvas.hidden = true
       return
     }
@@ -380,6 +361,7 @@ export function createPlayback(stage, views, invalidate) {
     onExit(fn) {
       afterExit = fn
     },
+    query: (args) => controller.query(args),
     leave: () => controller?.exit(),
     install,
     command,
@@ -389,13 +371,10 @@ export function createPlayback(stage, views, invalidate) {
     onion,
     drawDebug,
     terrainView(v) {
-      runtime?.ground?.select(controller?.active ? { ...v, style: { mode: 'solid' } } : v)
+      runtime?.ground?.select(v)
     },
     get playing() {
       return controller?.active
-    },
-    get outdoors() {
-      return !!runtime?.ground
     },
     exitSheet,
     get animation() {

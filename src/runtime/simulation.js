@@ -1,7 +1,6 @@
 // Runs in the simulation worker. Also imported directly by the headless tests.
 // Modules share one Three.js scene but each attachment gets its own factory.
-export function simulation(THREE, objects, assets, entries) {
-  const [scene, camera] = objects
+export function simulation(THREE, scene, camera, assets, entries) {
   const time = { elapsed: 0, fixed: 0 }
   const input = {
     pressed: new Set(),
@@ -38,7 +37,7 @@ export function simulation(THREE, objects, assets, entries) {
   }
 
   try {
-    for (const { factory, name, index, params } of entries) {
+    for (const { factory, name, object, params } of entries) {
       const ctx = {
         THREE,
         scene,
@@ -48,7 +47,7 @@ export function simulation(THREE, objects, assets, entries) {
         controls,
         time,
         params,
-        object: objects[index],
+        object,
       }
       let instance
       try {
@@ -69,10 +68,9 @@ export function simulation(THREE, objects, assets, entries) {
     throw error
   }
 
-  function tick(dt, state, events) {
+  function tick(dt, state) {
     Object.assign(input, state)
     for (const key of Object.keys(controls)) delete controls[key]
-    for (const [id, type] of events) objects[id].dispatchEvent({ type })
     time.elapsed += dt
     accumulator += dt
     while (accumulator >= step) {
@@ -95,133 +93,51 @@ async function load(text) {
   }
 }
 
-// Never run a module in the editor realm, even for syntax checking.
-export async function connect(port, { core, records, entries }) {
-  let game
-  const fail = (error) => port.postMessage({ error: String(error?.message ?? error).slice(0, 400) })
-  self.addEventListener('unhandledrejection', (event) => fail(event.reason))
-  try {
-    const THREE = await load(core)
-    const assets = new Map(),
-      objects = [],
-      known = new Map(),
-      last = new Map()
-    const sources = new Map()
-    for (const [parent, name, path, transform, geometry] of records) {
-      const id = objects.length
-      let obj
-      if (geometry) {
-        const g = new THREE.BufferGeometry()
-        g.setAttribute('position', new THREE.BufferAttribute(geometry.position, 3))
-        if (geometry.index) g.setIndex(new THREE.BufferAttribute(geometry.index, 1))
-        obj = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: geometry.color }))
-        obj.userData.source = id
-      } else
-        obj =
-          id === 0
-            ? new THREE.Scene()
-            : id === 1
-              ? new THREE.PerspectiveCamera()
-              : new THREE.Group()
-      obj.name = name
-      if (path) assets.set(path, obj)
-      if (parent >= 0) objects[parent].add(obj)
-      objects.push(obj)
-      known.set(obj, id)
-      receive(id, transform)
+// Only called by the isolated runtime, never by the editor.
+export async function behaviors(THREE, scene, camera, graph) {
+  if (!graph?.scripts.length) return
+  const assets = new Map([...graph.nodes].map(([path, n]) => [path, n.object]))
+  const sources = new Map(),
+    entries = []
+  for (const { object, js, name, path, params } of graph.scripts) {
+    try {
+      if (!sources.has(js)) sources.set(js, (await load(js)).default)
+      const factory = sources.get(js)
+      if (typeof factory !== 'function') throw Error('Expected export default function')
+      entries.push({ name: name + ' on ' + path, factory, object, params: structuredClone(params) })
+    } catch (error) {
+      throw Error(name + ' on ' + path + ': ' + error.message)
     }
-    objects[0].updateMatrixWorld(true)
-    for (const entry of entries) {
-      try {
-        if (!sources.has(entry.js)) sources.set(entry.js, (await load(entry.js)).default)
-        entry.factory = sources.get(entry.js)
-        if (typeof entry.factory !== 'function') throw Error('Expected export default function')
-      } catch (error) {
-        throw Error(entry.name + ': ' + error.message)
-      }
+  }
+  const game = simulation(THREE, scene, camera, assets, entries)
+  let frames = 0
+  return {
+    dispose: game.dispose,
+    info: () => ({ count: entries.length, frames }),
+    tick(dt, input) {
+      const controls = game.tick(dt, input)
+      validateControls(controls)
+      frames++
+      return controls
+    },
+  }
+}
+function validateControls(controls) {
+  for (const [key, v] of Object.entries(controls)) {
+    let valid = false
+    if (['boost', 'brake', 'plant', 'chase', 'jump'].includes(key)) valid = typeof v === 'boolean'
+    else if (['move', 'orbit'].includes(key))
+      valid =
+        Array.isArray(v) &&
+        v.length === 2 &&
+        Number.isFinite(v[0]) &&
+        Number.isFinite(v[1]) &&
+        Math.hypot(...v) <= 1.00001
+    else if (Number.isFinite(v)) {
+      if (['direction', 'heading'].includes(key)) valid = true
+      if (['steer', 'lift', 'throttle'].includes(key)) valid = Math.abs(v) <= 1
+      if (key === 'speed') valid = v >= 0 && v <= 100
     }
-    game = simulation(THREE, objects, assets, entries)
-    const extras = new Set()
-    let serial = objects.length
-    function receive(id, t) {
-      const o = objects[id]
-      o.position.fromArray(t)
-      o.quaternion.fromArray(t, 3)
-      o.scale.fromArray(t, 7)
-      o.visible = t[10]
-      if (o.isCamera) {
-        o.fov = t[11]
-        o.aspect = t[12]
-        o.updateProjectionMatrix()
-      }
-      last.set(id, t)
-    }
-    function send(controls) {
-      const updates = [],
-        add = [],
-        remove = [],
-        seen = new Set()
-      function visit(o) {
-        let id = known.get(o)
-        if (id === undefined) {
-          if (extras.size >= 1024) throw Error('Play limit: 1024 generated objects')
-          id = serial++
-          known.set(o, id)
-          extras.add(o)
-          let mesh
-          if (o.isMesh) {
-            const source = o.userData.source
-            const g = o.geometry
-            mesh =
-              source != null && objects[source]?.geometry === g
-                ? { source }
-                : {
-                    position: g.attributes.position.array,
-                    index: g.index?.array,
-                    color: o.material.color?.getHex() ?? 0xffffff,
-                    normal: g.attributes.normal?.array,
-                  }
-          } else if (!o.isGroup && o.type !== 'Object3D') throw Error('Spawn groups or meshes')
-          add.push([id, known.get(o.parent), mesh])
-        }
-        seen.add(id)
-        const t = [...o.position, ...o.quaternion, ...o.scale, o.visible]
-        if (id === 1) t.push(o.fov, o.aspect)
-        const prior = last.get(id)
-        if (!prior || t.some((v, i) => v !== prior[i])) {
-          updates.push([id, t])
-          last.set(id, t)
-        }
-      }
-      objects[0].traverse(visit)
-      visit(objects[1])
-      for (const o of extras) {
-        const id = known.get(o)
-        if (!seen.has(id)) {
-          remove.push(id)
-          known.delete(o)
-          extras.delete(o)
-          last.delete(id)
-        }
-      }
-      port.postMessage({ updates, add, remove, controls })
-    }
-    port.onmessage = ({ data }) => {
-      try {
-        if (data.stop) {
-          game.dispose()
-          port.postMessage({ done: true })
-          return
-        }
-        for (const [id, t] of data.changes) receive(id, t)
-        objects[0].updateMatrixWorld(true)
-        send(game.tick(data.dt, data.input, data.events))
-      } catch (error) {
-        fail(error)
-      }
-    }
-    send({})
-  } catch (error) {
-    fail(error)
+    if (!valid) throw Error('Invalid control ' + key)
   }
 }

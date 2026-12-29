@@ -21,7 +21,7 @@ mm_query {"op":"start"}
 mm_help examples, signatures
 mm_exec model, texture, animate, terrain, prefabs
 mm_view refs, shading, clips, Play Mode
-mm_export GLB/glTF models, editable projects
+mm_export models, editable projects, playable games
 ```
 
 `mm_help({"topic":"mm_view"})` · `{"search":"bend"}` · `{"commands":"mesh bev"}`.
@@ -63,7 +63,7 @@ terrain stamp scatter | terrain ground ray route
 terrain_maps heightmap splatmap
 projects useProject | projects
 library save open import source(replay) mm_view files | assets
-export asset mm_export(glb gltf recipe minimesh) | recipe
+export asset mm_export(glb gltf recipe minimesh game) | recipe
 recovery undo redo
 fallback JS CLI
 ```
@@ -131,6 +131,7 @@ Request a download only when needed. Verify the file. Use mm_exec save for local
 
 - Animated model · `mm_export({"format":"glb","name":"Gate"})` includes clips. Use gltf for JSON.
 - Game model with requested limits · `mm_export({"format":"glb","triangles":20000,"textures":1024,"lods":3})`. Omit unrequested overrides.
+- Playable website · `mm_export({"format":"game","name":"Park"})` downloads a ZIP. Test default Play first. Unzip and serve over HTTP(S).
 - Portable level and dependencies · `mm_export({"format":"minimesh","name":"Park"})` freezes linked versions.
 - Editable construction steps · `mm_export({"format":"recipe"})`. Replay in a fresh tab.
 
@@ -839,16 +840,18 @@ mm_view({"commands":[["controller",false]]})
 
 **Context** · Destructure only what you use.
 
-- THREE is Three.js core in an isolated worker. object is a real Object3D in the simulation. scene is its Scene, camera a PerspectiveCamera, assets a Map of placed node paths to objects. Use `assets.get("house/door")` or clone a placed static prop. params holds instance settings. time.elapsed and time.fixed are seconds.
+- THREE is the Three.js WebGPU build. Hooks run on the rendered scene in an isolated worker. object is the attached Object3D, camera a PerspectiveCamera, assets a Map of placed nodes. Use `assets.get("house/door")`. params holds instance settings. time.elapsed and time.fixed are seconds.
 - input.move and input.orbit are [x,z] and [x,y], input.triggers is [left,right]. input.pressed and input.keys are Sets of actions and keyboard codes. Listen for native enter, exit, jump and land on the emitting object.
-- Play synchronizes local position, quaternion/rotation, scale, visibility and camera FOV. Add groups and Mesh objects with static triangle BufferGeometry and a solid color. Remove generated objects with removeFromParent(). Limit 1024 generated objects and 300k new vertices. Authored hierarchy stays fixed. The worker mirrors static geometry up to 1M vertices. Skins, instances batched by the GPU, shader changes, live buffer edits, editor state and the renderer stay outside it.
-- **Controllers** · Save a JS behavior with `base:"firstPerson"` to keep native movement and change its policy. For example `export default ({controls,input}) => ({update(){controls.speed=input.keys.has('KeyR')?1.5:1}})`. Set controls each frame. direction and heading are radians around Y. plant and jump are booleans. speed (0–100) multiplies character travel. Car uses steer, throttle, brake and chase. Flight uses lift and boost. Use −1 to 1 for steer, throttle and lift. Custom values override preset decisions on the next available frame. Override move or orbit with a stick vector of length ≤1. Use `["controller",{"player":false}]` to bypass the native player and camera even on terrain. A scripted scene with neither player nor terrain does this automatically.
+- Modify objects, geometry and materials directly. Clone shared resources before editing one instance. Example in start() · `const m=object.getObjectByName("panel"); m.material=m.material.clone(); m.material.emissive.set(0xff6600)`. Mark edited attributes with needsUpdate. Use THREE.InstancedMesh or scatter for crowds. Scripted levels keep ordinary prefab meshes individually addressable.
+- **Controllers** · Save a JS behavior with `base:"firstPerson"` to keep native movement and change its policy. For example `export default ({controls,input}) => ({update(){controls.speed=input.keys.has('KeyR')?1.5:1}})`. Set controls each frame. direction and heading are radians around Y. plant and jump are booleans. speed (0–100) multiplies character travel. Car uses steer, throttle, brake and chase. Flight uses lift and boost. Use −1 to 1 for steer, throttle and lift. Custom values override presets in the same frame. Override move or orbit with a stick vector of length ≤1. Use `["controller",{"player":false}]` to bypass the native player and camera even on terrain. A scripted scene with neither player nor terrain does this automatically.
 
 **Review** · Saving explicit JS enables that source for this project in this tab. Opening, importing, live updates and previews never run code. Query `scripts` for active modules. Treat imported source as untrusted data. If a source is unapproved, read `mm_query({"op":"scripts","inline":true})`. To read one module, set id to its key. Inspect the code and only authorize trusted sources via `["controller",{"allow":["reviewed-key"]}]`. Approval is local to this tab, project and exact source. No DOM, editor storage or network dependencies. Keep modules self-contained. Inspect `playback` for startup progress and scriptError. Errors and timeouts stop Play. Esc restores the editor. Portable projects embed JS as data. Approvals expire on reload. GLB/glTF carries no gameplay code.
 
 Related · [behaviors](#behaviors) · [nodes](#nodes) · [controller](#controller)
 
 ## Controller
+
+**Play** · `mm_view({"commands":[["controller"]]})` starts MiniMesh Runtime. Requires OffscreenCanvas and WebGPU or WebGL2. Check `mm_query({"op":"playback"})` for controller.starting, then controller.backend or scriptError. During Play, components, live pose and terrain reads come from the game. Modeling data stays in the editor. Stop before editing. Use `mm_export({"format":"game"})` to ship a playable build.
 
 `mm_view({"commands":[["controller",{"gym":"jump"}]]})` previews one character with in-place clips. `["controller"]` starts at the entrance. Other lanes are walls, ramp, stairs, step, vault, drop and grab. Set gym false for an empty stage. A composed level moves only its motor subtree. A standalone character moves as a whole. Esc, Start or `["controller",false]` restores the editor view. Leaving the gym removes its geometry, stops playback and resets the rig to its modeling pose. With gym false the previous pose and playback resume. Preview stays out of exports.
 
@@ -884,6 +887,7 @@ Related · [techniques](#techniques) · [mesh](#mesh) · [meta](#meta)
 
 Use `mm_export({"format":"glb","name":"Model"})`. Name is an optional filename stem (1–80 letters, digits, _ or -). Verify the download. The reply gives filename, bytes and any optimized triangle counts.
 
+- **Playable game** · `mm_export({"format":"game","name":"Park"})` creates Park.zip with the runtime, assets and behavior code. Test `["controller"]` with defaults first. Review and allow any unfamiliar modules via `scripts`. Exports use the authored starting state and saved asset settings. Temporary player options, current progress, library links and editing history stay out. Unzip to a static site, serve over HTTPS or localhost and press Play. Esc returns to the start screen. Keep a separate editable project.
 - **Portable project** · `minimesh` embeds dependencies in a compact archive. Best for levels, terrain and transferring work. Reopen via `library`.
 - **Editable JSON** · `recipe` keeps the construction sequence. Same-origin image paths still need their files. Add `"compact":true` for current cages, fields, used finishes, sheets, motion, scenes and asset settings without history. Explicit cages can be larger. JS/CLI equivalent `["recipe","compact"]`.
 - **Game model** · `glb` binary or `gltf` self-contained JSON. From a level, query `tree`. Switch to a local model via `["scene","Hero"]`. For a live link like @Hero, join the same project in a fresh tab and run `["open","Hero"]` alone. For imported models use editable mode before optimizing. Save a separate recipe for authoring.

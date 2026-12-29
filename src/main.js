@@ -43,6 +43,7 @@ import guide from '../docs/minimesh.md?raw'
 import {
   invalidate,
   gameAssets,
+  gameView,
   playback,
   refState,
   projectionView,
@@ -68,6 +69,7 @@ import {
   prepareImages,
   queryStats,
   rebuild,
+  captureGame,
   graphQuery,
   exportAsset,
 } from './viewport/objects.js'
@@ -213,6 +215,7 @@ function command(msg, assets) {
   )
     return previewBatch(msg, (tuple) => command(tuple, assets))
   if (op === 'recipe' && args[0] === 'compact') return snapshot(state)
+  if (op === 'file' && args[0] === 'game') return captureGame(state, gameView(), true)
   if (op === 'file' && (args[0] === 'glb' || args[0] === 'gltf'))
     return exportModel(args[0] === 'glb', args[1], true)
   if (op === 'glb' || op === 'gltf') {
@@ -249,20 +252,24 @@ function command(msg, assets) {
         args[0] !== null &&
         !Array.isArray(args[0])))
   )
-    return inspectMotion(playback.animation, op, args[0])
+    return playback.playing && op === 'pose' && !args[0]?.clip
+      ? playback.query([op, args[0]])
+      : inspectMotion(playback.animation, op, args[0])
   if (playbackOps.has(op)) {
     checkBatch([msg], true)
     return playback.command(msg)
   }
   if (op === 'assets') return listAssets(state, args[0], args[1], false, args[2], args[3])
-  if (['terrain', 'ground', 'route', 'ray'].includes(op)) return terrainQuery(op, ...args)
+  if (['terrain', 'ground', 'route', 'ray'].includes(op))
+    return playback.playing ? playback.query([op, ...args]) : terrainQuery(op, ...args)
   if (op === 'scripts') return inspectScripts(graphQuery('scripts'), args[1], args[0])
   if (op === 'nodes')
     return typeof args[0] === 'string' && args[0].startsWith('@')
       ? inspectBehavior(args[0], args[1])
       : catalog(args[0], args[1])
   if (op === 'tree') return { ...graphQuery(op, args[0]), ...linkInfo(state) }
-  if (op === 'components') return graphQuery(op, args[0])
+  if (op === 'components')
+    return playback.playing ? playback.query([op, args[0]]) : graphQuery(op, args[0])
   if (op === 'help')
     return typeof args[0] === 'object' ? help.discover(args[0]) : help.read(args[0], args[1])
   if (op === 'materials') return describeMaterials(state.items, state.palette, args[0])
@@ -424,7 +431,7 @@ function painted() {
 }
 async function boot() {
   prepareSandbox()
-  await setup()
+  await setup((view) => captureGame(history.state, view))
   setupImport()
   let queued = null
   function dispatch(msg, assets) {

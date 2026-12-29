@@ -9,7 +9,7 @@ Topic → mm_exec edits or mm_view previews. After | use mm_query op.
 ```text
 basics | start help batch status list get
 meta sphere box capsule cylinder cone torus blend res freeze
-mesh mesh loft ex edit bev sub
+mesh mesh loft ex edit (proportional) bev sub
 character sheet → silhouette → skin
 transform set move rotate scale copy mirror array del clear
 materials mat paint layer | materials
@@ -74,6 +74,7 @@ Choose per part. The first five topics include runnable `mm_exec` examples for a
 | Game asset or triangle cap | `asset` for reuse, `mm_export` for a file. Only request LODs if asked | `export` |
 | Metal, glow, opacity | Reuse named finishes | `materials` |
 | Decals, wraps, UVs | Project images | `textures` |
+| Reshape connected geometry | Select components and set an edit radius | `mesh` |
 | Moving props | Set pivot, key local axis | `animation` |
 | Articulated parts | Check bones before posing | `rig` |
 | Skin, expressions | Bind skin or morph | `deformation` |
@@ -92,7 +93,7 @@ Block out the silhouette. Check width in front, depth from left and offsets from
 
 1. **Calibrate first** · Stage the sheet (library), then query images. See `refs` for crop, center and fitrefs. Align feet and eye height across front and side views. Scale both from the same landmarks. Avoid frame while tracing.
 2. **Check the silhouette** · Block out pelvis, head and extremities. Compare front width/height and side profile with xray, then clay. Inspect top and underside before detailing.
-3. **Choose topology** · Use loft for spines and tails. Extend faces with loft from a connected patch for continuous skin. Use a mirrored brush for proportion changes. See `mesh`. Keep articulated jaws independent. Fields fuse only within one group. Check joints at extreme poses before final textures.
+3. **Choose topology** · Use loft for spines and tails. Extend faces with loft from a connected patch for continuous skin. For connected falloff use edit with a radius. For symmetric changes use a mirrored brush. See `mesh`. Keep articulated jaws independent. Fields fuse only within one group. Check joints at extreme poses before final textures.
 4. **Separate markings from relief** · Use a side drawing for pigment, a tileable triplanar layer for normal and roughness, and a top layer with up for the crown. For new sheets read `map_generation`. For aligned channels and checks read `pbr`.
 5. **Validate** · Compare overhead and grazing views under inspect lighting. Query check before and after baking. Give hero areas more density only when needed. Use async for large bakes. See `export`.
 
@@ -195,7 +196,8 @@ Use `mm_query`. For just object and triangle counts use `{"op":"status"}`. For d
 - `["edit","body",{"points":[[0,1,2,3],[1,2,2,3]]}]` sets absolute local XYZ per vertex in one pass. Compact saves may supply {shape,vertices,faces,flow?} instead of a primitive name in mesh. Preserve indexed cage order for animation.
 
 - Mesh for precise topology: `["mesh",id,shape,P,S,R]`. Shapes sphere, box, capsule, cylinder, cone, torus. Independent objects. Work in local coordinates **before** object scale. Box face IDs 0 front, 1 back, 2 left, 3 right, 4 top, 5 bottom.
-- `["ex",id,faces,distance]` extrudes one region along its mean normal. Cap retains face IDs. `["edit",id,kind,ids,move,rotate,scale]` transforms unique vertices around selection center. Kind "vertex", "edge" or "face". IDs zero-based, integer or array.
+- `["ex",id,faces,distance]` extrudes one region along its mean normal. Cap retains face IDs. `["edit",id,kind,ids,move,rotate,scale,radius?]` transforms unique vertices around selection center. Kind "vertex", "edge" or "face". IDs zero-based, integer or array.
+- **Proportional edit** · `["edit","snout","face",1,[0,0,0.2],null,null,1.5]` moves the cap and smoothly pulls nearby rings. The final radius is measured along cage edges in local units from the nearest selected vertex. Selected vertices get the full transform. Influence fades to zero at the radius, without crossing gaps or disconnected shells. Choose a radius larger than one edge. Omit it or use 0 for selection only. Works with vertex, edge and face IDs, rotation and scale. For a spatial region regardless of connectivity use the sphere or box brush.
 - `["bev",id,width]` chamfers all edges. Append kind and IDs for selected vertices, edges or face borders. Start small, below half the shortest adjacent edge. Inspect IDs again after topology changes. Use simple closed cages, avoid intersecting cuts. `["sub",id,level]` Catmull–Clark 0–3, keeps cage editable. See `subdivision` for level selection and edge control.
 
 ## Transform

@@ -1,3 +1,4 @@
+import { falloff } from './falloff.js'
 import { Vector3, Euler, ShapeUtils, Vector2 } from 'three'
 export const vec = (a) => new Vector3(...a)
 export const rot = (a) => new Euler(...a.map((v) => (v * Math.PI) / 180))
@@ -141,19 +142,42 @@ function selection(m, kind, ids, adjacency) {
   if (!list || ids.some((i) => !list[i])) throw Error('Invalid component selection')
   return [...new Set(ids.flatMap((i) => list[i]))]
 }
-export function edit(m, { kind, ids, move = [0, 0, 0], rotate = [0, 0, 0], scale = [1, 1, 1] }) {
+export function edit(
+  m,
+  { kind, ids, move = [0, 0, 0], rotate = [0, 0, 0], scale = [1, 1, 1], radius = 0 },
+) {
   const vs = selection(m, kind, ids),
-    p = mean(m, vs)
-  vs.forEach(
-    (i) =>
-      (m.vertices[i] = vec(m.vertices[i])
-        .sub(p)
-        .multiply(vec(scale))
-        .applyEuler(rot(rotate))
-        .add(p)
-        .add(vec(move))
-        .toArray()),
-  )
+    center = mean(m, vs)
+  const rotation = rot(rotate),
+    size = vec(scale),
+    delta = vec(move)
+  const position = new Vector3(),
+    factor = new Vector3(),
+    angles = new Euler()
+  function transform(i, weight) {
+    // Interpolate the angle, not the rotated position, to avoid collapsing
+    // halfway through a 180-degree bend.
+    factor.setScalar(1).lerp(size, weight)
+    angles.set(rotation.x * weight, rotation.y * weight, rotation.z * weight)
+    m.vertices[i] = position
+      .fromArray(m.vertices[i])
+      .sub(center)
+      .multiply(weight === 1 ? size : factor)
+      .applyEuler(angles)
+      .add(center)
+      .addScaledVector(delta, weight)
+      .toArray()
+  }
+  if (!radius) {
+    for (const i of vs) transform(i, 1)
+    return
+  }
+  const distance = falloff(m, vs, radius)
+  for (let i = 0; i < distance.length; i++) {
+    if (distance[i] >= radius) continue
+    const t = 1 - distance[i] / radius
+    transform(i, t * t * (3 - 2 * t))
+  }
 }
 function compact(m) {
   const keep = [...new Set(m.faces.flat())].sort((a, b) => a - b)

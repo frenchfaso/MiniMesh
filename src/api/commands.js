@@ -14,7 +14,7 @@ const groups = {
     'mesh id shapeOrCage P? S? R?',
     'loft id sections options?',
     'ex id faces distance',
-    'edit id kindOrBrush ids? move? rotate? scale?',
+    'edit id kindOrBrush ids? move? rotate? scale? radius?',
     'bev id width kind? ids?',
     'sub id level',
   ],

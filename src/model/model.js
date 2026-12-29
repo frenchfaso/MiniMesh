@@ -256,6 +256,10 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
             brush(o, a)
           } else if (op === 'edit') {
             check(
+              g == null || (finite(g) && g >= 0),
+              'Expected a non-negative radius in local units',
+            )
+            check(
               triple(d ?? zero) &&
                 triple(e ?? zero) &&
                 triple(size(f ?? 1)) &&
@@ -268,6 +272,7 @@ export function apply(state, input, materials = new Map(), indices, previousMoti
               move: d ?? zero,
               rotate: e ?? zero,
               scale: size(f ?? 1),
+              radius: g ?? 0,
             })
           } else throw Error('Unknown command ' + op)
           check(

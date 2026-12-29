@@ -224,3 +224,106 @@ test('background WebMCP work reports progress without queueing status or duplica
   await new Promise((r) => setTimeout(r, 5))
   assert.match((await status()).error, /compact/)
 })
+
+test('connected falloff uses the nearest selected vertex for all component kinds', () => {
+  const base = edit([['mesh', 'm', 'box', null, [4, 2, 1]]]).items
+  const transform = (kind, id, radius) =>
+    apply(base, ['edit', 'm', kind, id, [0, 1, 0], null, null, radius]).items[0].vertices
+  for (const [kind, id, selected] of [
+    ['vertex', 4, [4]],
+    ['edge', 0, [4, 5]],
+    ['face', 0, [4, 5, 6, 7]],
+    ['vertex', [4, 5, 5], [4, 5]],
+  ]) {
+    const moved = transform(kind, id, 4)
+    for (const i of selected) assert.equal(moved[i][1], base[0].vertices[i][1] + 1)
+    assert.equal(moved[0][1], -0.5)
+    assert.equal(transform(kind, id, 2)[0][1], -1)
+    assert.deepEqual(
+      transform(kind, id, 0),
+      apply(base, ['edit', 'm', kind, id, [0, 1, 0]]).items[0].vertices,
+    )
+  }
+  assert.equal(transform('vertex', 4, 4)[6][1], 1) // no diagonal across a quad
+  assert.equal(transform('vertex', 4, 8)[0][1], -0.15625)
+  assert.equal(base[0].vertices[4][1], -1)
+})
+test('proportional edits follow connected edges around folds and never cross shells', () => {
+  const shape = {
+    shape: 'frozen',
+    vertices: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 1, 0],
+      [0, 1, 0],
+      [0, 0, 0.01],
+      [1, 0, 0.01],
+      [0, 0.1, 0],
+      [1, 0.1, 0],
+      [0, 0.1, 1],
+    ],
+    faces: [
+      [0, 1, 2, 3],
+      [3, 2, 5, 4],
+      [6, 7, 8],
+    ],
+  }
+  const before = edit([['mesh', 'm', shape]]).items
+  const after = apply(before, ['edit', 'm', 'vertex', 0, [0, 0, 1], null, null, 1.8]).items[0]
+  assert.ok(after.vertices[3][2] > 0)
+  assert.equal(after.vertices[4][2], 0.01)
+  assert.deepEqual(after.vertices.slice(6), shape.vertices.slice(6))
+  const wide = apply(before, ['edit', 'm', 'vertex', 0, [0, 0, 1], null, null, 10]).items[0]
+  assert.ok(wide.vertices[4][2] > 0.01)
+  assert.deepEqual(wide.vertices.slice(6), shape.vertices.slice(6))
+})
+test('angle and scale fall off around the selection pivot and replay preserves the cage', () => {
+  const rows = [
+    ['mesh', 'm', 'box'],
+    ['edit', 'm', 'vertex', 0, null, [0, 0, 180], 2, 4],
+  ]
+  const state = edit(rows)
+  const [x, y, z] = state.items[0].vertices[1]
+  assert.ok(Math.abs(x + 1) < 1e-10 && Math.abs(y - 2) < 1e-10 && z === -1)
+  assert.deepEqual(edit(snapshot(state)).items, state.items)
+  assert.deepEqual(edit(state.recipe).items, state.items)
+  const prev = JSON.stringify(state.items)
+  for (const radius of [-1, Infinity, '2', {}, true]) {
+    assert.throws(
+      () =>
+        apply(state.items, [
+          ['move', 'm', [1, 1, 1]],
+          ['edit', 'm', 'edge', 0, null, null, 2, radius],
+        ]),
+      /#2 edit.*radius/,
+    )
+    assert.equal(JSON.stringify(state.items), prev)
+  }
+})
+test('WebMCP advertises and executes proportional edits before subdivision', async () => {
+  const tools = toolsFor((commands) => edit(commands).items, guide)
+  const query = tools.find((t) => t.name === 'mm_query')
+  assert.match(await query.execute({ op: 'help', id: 'edit' }), /scale\? radius\?/)
+  assert.match(await query.execute({ op: 'help', topic: 'mesh' }), /Proportional edit/)
+  const commands = [
+    [
+      'loft',
+      'snout',
+      [
+        [0, 0, 0, 1],
+        [0, 0, 1, 1],
+        [0, 0, 2, 1],
+        [0, 0, 3, 1],
+      ],
+      { sides: 8, sub: 2 },
+    ],
+    ['edit', 'snout', 'face', 1, [0, 0, 1], null, null, 2],
+  ]
+  const [mesh] = await tools.find((t) => t.name === 'mm_exec').execute({ commands })
+  assert.deepEqual(
+    [0, 8, 16, 24].map((i) => mesh.vertices[i][2]),
+    [0, 1, 2.5, 4],
+  )
+  assert.equal(mesh.sub, 2)
+  closed(subdivide(mesh))
+})
